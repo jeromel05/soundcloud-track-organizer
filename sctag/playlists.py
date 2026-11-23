@@ -161,6 +161,8 @@ def plan(entries, library):
     for e in entries:
         if e.get("make"):
             ids = [like["id"] for like in members(e, library)]
+            if not ids:  # never empty a SoundCloud playlist: e.g. its genre was deleted or renamed away
+                continue
             titles = sc_titles(e["title"], len(ids))
             size = math.ceil(len(ids) / len(titles))  # equal parts: 514 likes = 257 + 257, not 500 + 14
             out |= {title: ids[i * size : (i + 1) * size] for i, title in enumerate(titles)}

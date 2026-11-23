@@ -15,9 +15,10 @@ import numpy as np
 from .analyze import energy_summary, load_likes, waiting
 from .classify import MIN_POSITIVES, GenreModel, load_labels
 from .config import ANALYSIS, ENERGY_COOL, ENERGY_HOT, ENERGY_MAJORITY, KINDS, library_path, report_path
+from .genres import vocabulary
 from .models import unit
 from .search import Index, best, load_arrays
-from .text_tags import GENRE_PATTERNS, text_tags
+from .text_tags import text_tags
 
 log = logging.getLogger(__name__)
 TEMPLATE = Path(__file__).parent / "report_template.html"
@@ -148,7 +149,7 @@ def annotate(kind, recs, arrays, ix, enc, gm, labels):
 def write(kind, recs, ix, enc, gm, labels):
     vibe = {q: best(ix.audio_scores(e), 6) for q, e in zip(VIBE_QUERIES, enc.clap_text(VIBE_QUERIES), strict=True)}
     covers = {q: best(ix.cover_scores(e), 6) for q, e in zip(COVER_QUERIES, enc.clip_text(COVER_QUERIES), strict=True)}
-    vocab = list(GENRE_PATTERNS) + ["rap edit"]
+    vocab = list(vocabulary())
     vocab += sorted({g for e in labels.values() for g in e.get("genres", ())} - set(vocab))  # your own tags
     payload = {
         "kind": kind,

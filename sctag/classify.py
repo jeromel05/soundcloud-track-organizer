@@ -15,26 +15,34 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
 from .config import LABELS
+from .genres import compiled
 from .models import unit
 from .text_tags import text_tags
 
 MIN_POSITIVES = 8  # a genre is learned once this many labelled tracks have it (and this many don't)
 TARGET_PRECISION = 0.7  # per-genre cutoff: as many guesses as possible while cross-validated precision stays above
 # (measured against incomplete text tags, so real precision is higher: an untagged baile funk track counts as an error)
-AUDIO_ALIASES = {"rap edit": "rap"}  # an edit is a title thing: the audio model learns them as plain rap
 
 
 def load_labels():
     return json.loads(LABELS.read_text()) if LABELS.exists() else {}
 
 
-def track_genres(r, labels):
+def audio_aliases():
+    """An edit is a title thing: the audio model learns "rap edit" as plain "rap" (wherever you renamed them)."""
+    current = compiled().current
+    edit, rap = current.get("rap edit"), current.get("rap")
+    return {edit: rap} if edit and rap and edit != rap else {}
+
+
+def track_genres(r, labels, aliases=None):
     """Your labels if you set any for this track, else its text tags; None = unlabelled."""
     mine = labels.get(str(r["id"]), {}).get("genres")
     tags = set(mine) if mine is not None else {g for g, _ in text_tags(r)}
     if mine is None and not tags:
         return None
-    return {AUDIO_ALIASES.get(g, g) for g in tags}
+    aliases = audio_aliases() if aliases is None else aliases
+    return {aliases.get(g, g) for g in tags}
 
 
 def cutoff(y, p):
@@ -49,7 +57,8 @@ class GenreModel:
     """Trained on construction; scores are probability / cutoff, so >= 1 means "tag it"."""
 
     def __init__(self, recs, clap, effnet, labels):
-        y_sets = [track_genres(r, labels) for r in recs]
+        aliases = audio_aliases()
+        y_sets = [track_genres(r, labels, aliases) for r in recs]
         lab = np.array([s is not None for s in y_sets])
         counts = {}
         for s in y_sets:

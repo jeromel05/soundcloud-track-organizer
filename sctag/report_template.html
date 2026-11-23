@@ -135,6 +135,25 @@ td:last-child { text-align: right; font-variant-numeric: tabular-nums; color: va
 #player { position: fixed; left: 0; right: 0; bottom: 0; height: 120px; border: 0; z-index: 6; display: none;
   box-shadow: 0 -6px 20px rgba(0,0,0,.15); }
 
+/* genres tab */
+.gadd { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 6px; }
+.gadd input { flex: 1 1 220px; }
+.gadd input[name=words] { flex: 3 1 320px; }
+.banner { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 10px 14px; margin: 14px 0;
+  border-radius: 10px; background: color-mix(in srgb, var(--accent) 12%, var(--panel)); border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line)); }
+.glist { margin-top: 14px; border-top: 1px solid var(--line); }
+.grow { display: flex; gap: 12px; align-items: flex-start; padding: 12px 2px; border-bottom: 1px solid var(--line); }
+.gmain { flex: 1; min-width: 0; }
+.gname { font-weight: 600; }
+.gbadge { font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 0 6px; margin-left: 6px; }
+.gwords { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.gwords code { font: 11.5px ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--chip); padding: 1px 6px; border-radius: 4px; }
+.gwords .rule { font-size: 12px; color: var(--muted); font-style: italic; }
+.gact { display: flex; gap: 6px; flex-shrink: 0; }
+.gedit { display: flex; flex-direction: column; gap: 8px; flex: 1; }
+.gedit input { width: 100%; }
+.gedit .hint { font-size: 12px; color: var(--muted); }
+
 @media (max-width: 760px) {
   header { padding-top: 14px; }
   .brand { display: none; }
@@ -167,6 +186,7 @@ td:last-child { text-align: right; font-variant-numeric: tabular-nums; color: va
     <button data-v="vibe">Vibe search</button>
     <button data-v="cover">Cover search</button>
     <button data-v="todo" hidden>To label</button>
+    <button data-v="genres" hidden>Genres</button>
   </nav>
 </header>
 <main>
@@ -204,6 +224,19 @@ td:last-child { text-align: right; font-variant-numeric: tabular-nums; color: va
   <div id="todo" hidden>
     <p class="note" id="todonote"></p>
     <div class="grid" id="todogrid"></div>
+  </div>
+  <div id="genres" hidden>
+    <p class="note">Your genres, and the words that tag them from titles, genre fields and tags (whole words, case and
+      accents ignored; <code>/regex/</code> for a regular expression). A genre without words is set by your labels and
+      learned from audio once <span id="gmin"></span> labelled tracks have it. Renaming onto an existing genre merges them. Renames and deletes
+      also update your labels and playlist picks; rebuild the pages afterwards to retag everything.</p>
+    <form class="gadd" id="gadd"><input name="name" placeholder="New genre, e.g. amapiano" required>
+      <input name="words" placeholder="Words, comma-separated, e.g. amapiano, log drum (optional)">
+      <button class="btn primary">Add genre</button></form>
+    <div class="banner" id="gbanner" hidden><span id="gmsg"></span>
+      <button class="btn primary" id="grebuild">Rebuild pages now</button><span class="sub">~30 s</span></div>
+    <div class="glist" id="glist"></div>
+    <p class="sub" style="margin-top:14px"><button class="btn link" id="greset" hidden>Reset to the built-in genres</button></p>
   </div>
 </main>
 <aside id="drawer"></aside>
@@ -404,6 +437,7 @@ for (const mode of ["vibe", "cover"]) {
 }
 
 // ---- labelling (served only): your labels go to data/labels.json and train the genre model on "Retrain"
+$("#gmin").textContent = D.min_positives;
 const queue = () => T.filter(t => t.label_priority != null && !labelled(t)).sort((a, b) => a.label_priority - b.label_priority);
 $("#todonote").innerHTML = SETS
   ? "Sets whose energy is the least clear-cut. Open one, skim the timeline, and click the energy that fits (✓ if the guess is right). Your answers override the guess and show where to move the energy cutoffs."
@@ -437,6 +471,7 @@ function labelBox(t) {
 $("#drawer").addEventListener("click", e => {
   const t = T[+$("#drawer").dataset.i], b = e.target.closest("[data-n], [data-act]"); if (!b || !t) return;
   const act = b.dataset.act || b.parentElement.dataset.act, n = b.dataset.n;
+  if ((act === "genre" || act === "energy") && n == null) return;  // a click between the chips
   if (act === "genre") {
     const cur = new Set(t.my_genres ?? t.text_genres.map(x => x[0]));
     cur.has(n) ? cur.delete(n) : cur.add(n);
@@ -451,10 +486,78 @@ $("#drawer").addEventListener("keydown", e => {
   const t = T[+$("#drawer").dataset.i], g = e.target.value.trim().toLowerCase(); if (!g) return;
   save(t, { genres: [...new Set([...(t.my_genres ?? t.text_genres.map(x => x[0])), g])] });
 });
-$("#retrain").onclick = async () => {
-  const b = $("#retrain"); b.disabled = true; b.textContent = "Retraining… (~1 min)";
-  const r = await (await fetch("/api/rebuild", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })).json();
-  if (r.ok) location.reload(); else { b.disabled = false; b.textContent = "Retrain failed (see console)"; console.log(r.log); }
+async function rebuildPages(b, busyText) {
+  b.disabled = true; b.textContent = busyText;
+  const res = await fetch("/api/rebuild", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+  const r = res.ok ? await res.json() : { ok: false, log: await res.text() };
+  if (r.ok) location.reload(); else { b.disabled = false; b.textContent = "Rebuild failed (see console)"; console.log(r.log); }
+}
+$("#retrain").onclick = () => rebuildPages($("#retrain"), "Retraining… (~1 min)");
+
+// ---- genres (served only): add, rename / merge, delete, and the words that tag them from titles / tags
+let G = [];
+const parseWords = v => (v.match(/\/(?:\\.|[^/])+\/|[^,]+/g) || []).map(w => w.trim()).filter(Boolean);
+const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+async function loadGenres() {
+  const r = await (await fetch("/api/genres")).json();
+  G = r.genres; $("#greset").hidden = !r.edited; renderGenres();
+}
+async function editGenre(body) {
+  const res = await fetch("/api/genres", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  if (!res.ok) { alert(await res.text()); return false; }
+  const j = await res.json(), x = j.result || {};
+  G = j.genres; $("#greset").hidden = !j.edited;
+  const changed = [x.labels && plural(x.labels, "label"), x.playlists && plural(x.playlists, "playlist pick")].filter(Boolean);
+  $("#gmsg").textContent = `Saved${changed.length ? `, updated ${changed.join(" and ")}` : ""}${
+    x.unpicked?.length ? `, unpicked ${x.unpicked.join(", ")}` : ""}. Rebuild the pages to retag your likes.`;
+  $("#gbanner").hidden = false;
+  renderGenres();
+  return true;
+}
+function genreRow(g) {
+  const words = g.words.map(w => `<code>${esc(w)}</code>`).join("");
+  const rules = g.rules.map(r => `<span class="rule">+ ${esc(r)}</span>`).join("");
+  const facts = [`${g.matches} from titles &amp; tags`, `${plural(g.labelled, "label")} of yours`,
+    ...g.playlists.map(p => `playlist “${esc(p)}”`)];
+  return `<div class="grow" data-name="${esc(g.name)}"><div class="gmain">
+      <span class="gname">${esc(g.name)}</span>${g.custom ? '<span class="gbadge">your tag</span>' : ""}
+      <div class="bpm">${facts.join(" · ")}</div>
+      <div class="gwords">${words}${rules}${!words && !rules ? '<span class="rule">no words: only your labels and the audio model</span>' : ""}</div></div>
+    <div class="gact"><button class="btn" data-g="edit">Edit</button><button class="btn" data-g="delete">Delete</button></div></div>`;
+}
+function renderGenres() { $("#glist").innerHTML = G.map(genreRow).join(""); }
+$("#glist").addEventListener("click", async e => {
+  const b = e.target.closest("[data-g]"), row = e.target.closest(".grow"); if (!b || !row) return;
+  const g = G.find(x => x.name === row.dataset.name);
+  if (b.dataset.g === "edit") {
+    row.innerHTML = `<form class="gedit"><input name="name" value="${esc(g.name)}" aria-label="name">
+      <input name="words" value="${esc(g.words.join(", "))}" placeholder="words, comma-separated" aria-label="words">
+      <div class="hint">${g.playlists.length ? "Renaming keeps the playlist title, so its SoundCloud playlist stays the same. " : ""}Renaming onto an existing genre merges them.</div>
+      <div class="row"><button class="btn primary">Save</button><button class="btn" type="button" data-g="cancel">Cancel</button></div></form>`;
+    row.querySelector("input").focus();
+    row.querySelector("form").onsubmit = async ev => {
+      ev.preventDefault();
+      const f = ev.target, name = f.name.value.trim().toLowerCase().replace(/\s+/g, " ");
+      if (name !== g.name && G.some(x => x.name === name) &&
+        !confirm(`“${name}” already exists. Merge “${g.name}” into it? Their words and your labels are combined.`)) return;
+      await editGenre({ action: "save", name: g.name, new_name: name, words: parseWords(f.words.value) });
+    };
+  } else if (b.dataset.g === "cancel") renderGenres();
+  else if (b.dataset.g === "delete") {
+    const parts = [`It stops tagging likes from titles & tags`];
+    if (g.labelled) parts.push(`it's removed from ${plural(g.labelled, "label")} of yours`);
+    if (g.playlists.length) parts.push(`playlist “${g.playlists.join("”, “")}” gets unpicked (its SoundCloud playlist is left as it is)`);
+    if (confirm(`Delete “${g.name}”? ${parts.join("; ")}.`)) await editGenre({ action: "delete", name: g.name });
+  }
+});
+$("#gadd").onsubmit = async e => {
+  e.preventDefault();
+  const f = e.target;
+  if (await editGenre({ action: "save", name: f.name.value, words: parseWords(f.words.value) })) f.reset();
+};
+$("#grebuild").onclick = () => { try { sessionStorage.setItem("sctag-tab", "genres"); } catch {} rebuildPages($("#grebuild"), "Rebuilding…"); };
+$("#greset").onclick = async () => {
+  if (confirm("Go back to the built-in genres? Your labels and playlist picks are left as they are.")) await editGenre({ action: "reset" });
 };
 
 // ---- refresh (served only): fetch new likes and your uploads, analyze the new ones, rebuild
@@ -572,13 +675,18 @@ document.addEventListener("keydown", e => { if (e.key === "Escape") $("#drawer")
 document.querySelector("nav").onclick = e => {
   const v = e.target.dataset.v; if (!v) return;
   document.querySelectorAll("nav button[data-v]").forEach(b => b.classList.toggle("on", b === e.target));
-  ["lib", "vibe", "cover", "todo"].forEach(id => $("#" + id).hidden = id !== v);
+  ["lib", "vibe", "cover", "todo", "genres"].forEach(id => $("#" + id).hidden = id !== v);
   if (v === "todo") renderTodo();
+  if (v === "genres") loadGenres();
 };
 
 (async () => {
   if (LIVE) {
-    document.querySelector('nav [data-v="todo"]').hidden = $("#refresh").hidden = false;
+    document.querySelector('nav [data-v="todo"]').hidden = document.querySelector('nav [data-v="genres"]').hidden = false;
+    $("#refresh").hidden = false;
+    let tab = null;
+    try { tab = sessionStorage.getItem("sctag-tab"); sessionStorage.removeItem("sctag-tab"); } catch {}
+    if (tab) document.querySelector(`nav [data-v="${tab}"]`)?.click();
     applyLabels(await (await fetch("/api/labels")).json());
     let note = null;
     try { note = sessionStorage.getItem("sctag-note"); sessionStorage.removeItem("sctag-note"); } catch {}

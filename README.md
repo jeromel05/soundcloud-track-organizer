@@ -79,6 +79,7 @@ All commands (`sctag <command> --help` for details):
 | `sctag analyze tracks\|sets` | analyze the audio; `--sample 20` to try it on a few likes first |
 | `sctag report` | train the genre model and build the HTML reports |
 | `sctag serve` | open the reports with live search and labelling |
+| `sctag genres` | list your genres; `add`, `rename` (or merge), `delete` them |
 | `sctag playlists` | report of the SoundCloud playlists you could make; `--browser` writes the script that makes them |
 | `sctag models` | download the Essentia models |
 
@@ -136,7 +137,17 @@ set energy) and [CLIP](https://huggingface.co/openai/clip-vit-base-patch32) for 
 
 The vocabulary is tuned to one person's library (lots of Brazilian funk and club music). Adapt it freely:
 
-- `sctag/text_tags.py`: `GENRE_PATTERNS` (genre → regexes) and `RAPPERS`.
+- **Genres**: in the served page's **Genres** tab, or with `sctag genres`. Add a genre with the words that tag it
+  from titles and tags, change a genre's words, rename it (renaming onto an existing genre merges them), or delete
+  it. Renames and deletes also update your labels and playlist picks (a renamed playlist keeps its title, so it stays
+  the same SoundCloud playlist). Your vocabulary is saved to `data/genres.json`; rebuild the pages afterwards.
+  ```sh
+  sctag genres                                  # list them, with how many likes each tags
+  sctag genres add amapiano "log drum"          # words match whole words; "/regex/" for a regular expression
+  sctag genres rename "experimental / noise" noise
+  sctag genres delete kuduro
+  ```
+- `sctag/text_tags.py`: the built-in genres (`GENRE_PATTERNS`) and `RAPPERS`.
 - `sctag/report.py`: `MOODS` (mood → CLAP prompt), and the example `VIBE_QUERIES` / `COVER_QUERIES`.
 - `sctag/config.py`: set energy cutoffs and prompts, window lengths, the 15 min tracks / sets split.
 
@@ -153,6 +164,7 @@ sctag/
   models.py             Essentia, CLAP and CLIP wrappers, model download
   analyze.py            per-like analysis: windows -> tags + embeddings
   text_tags.py          genres from titles and tags
+  genres.py             your genre vocabulary: add, rename / merge, delete
   classify.py           the genre model (your labels + text tags -> audio)
   search.py             text -> audio / cover search
   report.py             builds the HTML reports

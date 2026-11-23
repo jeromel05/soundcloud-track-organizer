@@ -82,6 +82,42 @@ def cmd_playlists(args):
     playlists(args.browser)
 
 
+def cmd_genres(args):
+    import json
+
+    from . import genres
+
+    done = None
+    try:
+        if args.action == "add":
+            current = genres.vocabulary().get(genres.clean(args.name), {}).get("words", [])
+            done = genres.save(args.name, current + args.words)
+        elif args.action == "words":
+            done = genres.save(args.name, args.words)
+        elif args.action == "rename":
+            done = genres.save(args.name, new_name=args.new_name)
+        elif args.action == "delete":
+            done = genres.delete(args.name)
+        elif args.action == "reset":
+            genres.reset()
+            done = {"name": "built-in genres restored"}
+    except ValueError as e:
+        raise SystemExit(f"sctag genres: {e}") from None
+    if done:
+        changed = [f"{done[k]} {k}" for k in ("labels", "playlists") if done.get(k)]
+        print(f"{args.action}: {done['name']}" + (f" (updated {', '.join(changed)})" if changed else ""))
+        if done.get("unpicked"):
+            print("unpicked playlists:", ", ".join(done["unpicked"]))
+        print("run  sctag report  (or Rebuild in the page) to retag your likes")
+        return
+    likes = json.loads(LIKES.read_text()) if LIKES.exists() else []
+    print(f"{'genre':28} {'from text':>9} {'labels':>7}  words")
+    for g in genres.overview(likes):
+        words = ", ".join(g["words"]) + ("  + rules" if g["rules"] else "") if not g["custom"] else "(your tag)"
+        print(f"{g['name'][:28]:28} {g['matches']:9} {g['labelled']:7}  {words[:80]}")
+    print("\nedited: data/genres.json" if genres.edited() else "\nbuilt-in genres (not edited yet)")
+
+
 def cmd_models(args):
     from .models import download
 
@@ -92,6 +128,17 @@ def since(value):
     datetime.date.fromisoformat(value)  # raises on anything but YYYY-MM-DD
     return value
 
+
+GENRES_HELP = """\
+Your genre vocabulary. Without an action, lists every genre with how many likes its words tag from titles / tags
+and how many of your labels use it. Edits go to data/genres.json; renames and deletes also update your labels and
+playlist picks. Run  sctag report  afterwards to retag your likes. The served page has the same in its Genres tab.
+
+  sctag genres add amapiano "log drum"       a new genre, tagged by these words
+  sctag genres rename "experimental / noise" noise
+  sctag genres rename "rap edit" rap         merge two genres
+  sctag genres delete kuduro
+"""
 
 SINCE_HELP = "skip likes and reposts older than this date (YYYY-MM-DD); saved to data/settings.json"
 
@@ -134,6 +181,27 @@ def parser():
     )
     c.add_argument("--browser", action="store_true", help="write the script that makes them in your browser")
     c.set_defaults(func=cmd_playlists)
+
+    c = sub.add_parser(
+        "genres",
+        help="list, add, rename or delete genres",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        description=GENRES_HELP,
+    )
+    g = c.add_subparsers(dest="action", metavar="action")
+    a = g.add_parser("add", help="add a genre, or more words to one")
+    a.add_argument("name")
+    a.add_argument("words", nargs="*", help="words that tag it from titles / tags; /regex/ for a regular expression")
+    a = g.add_parser("words", help="replace the words of a genre")
+    a.add_argument("name")
+    a.add_argument("words", nargs="*")
+    a = g.add_parser("rename", help="rename a genre (merges it if the new name exists)")
+    a.add_argument("name")
+    a.add_argument("new_name")
+    a = g.add_parser("delete", help="delete a genre (also from your labels and playlist picks)")
+    a.add_argument("name")
+    g.add_parser("reset", help="back to the built-in genres")
+    c.set_defaults(func=cmd_genres)
 
     c = sub.add_parser("models", help="download the Essentia models")
     c.set_defaults(func=cmd_models)

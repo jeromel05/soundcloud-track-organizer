@@ -1,8 +1,9 @@
 """Local server for the reports: live vibe / cover search, your own labels to train the genre model, and a
 refresh button that picks up new likes.
 
-Listens on 127.0.0.1 only. Labels are saved to data/labels.json; "Retrain" in the page rebuilds the reports with
-them. SoundCloud is only contacted when you press "Refresh likes" (read-only, like `sctag fetch`).
+Listens on 127.0.0.1 only. Labels are saved to data/labels.json and genre edits to data/genres.json; "Retrain" in
+the page rebuilds the reports with them. SoundCloud is only contacted when you press "Refresh likes" (read-only,
+like `sctag fetch`).
 """
 
 import contextlib
@@ -58,6 +59,10 @@ class State:
             labels = read_labels()
             key = str(body["id"])
             entry = {**labels.get(key, {}), **{k: body[k] for k in ("genres", "energy") if k in body}}
+            if entry.get("genres") is not None:
+                entry["genres"] = list(
+                    dict.fromkeys(g.strip() for g in entry["genres"] if isinstance(g, str) and g.strip())
+                )
             entry = {k: v for k, v in entry.items() if v is not None}
             if entry:
                 labels[key] = entry
@@ -65,6 +70,28 @@ class State:
                 labels.pop(key, None)
             LABELS.write_text(json.dumps(labels, indent=1, ensure_ascii=False))
             return labels
+
+    def genres(self):
+        from . import genres
+
+        likes = json.loads(LIKES.read_text()) if LIKES.exists() else []
+        return {"genres": genres.overview(likes), "edited": genres.edited()}
+
+    def edit_genre(self, body):
+        """{action: save | delete | reset, name, words?, new_name?}; labels.json writes go through the lock too."""
+        from . import genres
+
+        with self.lock:
+            action, name = body.get("action"), body.get("name")
+            if action == "save":
+                result = genres.save(name, body.get("words"), body.get("new_name"))
+            elif action == "delete":
+                result = genres.delete(name)
+            elif action == "reset":
+                result = genres.reset() or {}
+            else:
+                raise ValueError(f"unknown action {action!r}")
+        return {"result": result, **self.genres()}
 
     def rebuild(self, kinds=KINDS):
         from .report import build
@@ -154,6 +181,8 @@ def make_handler(state):
                 self.send(200, report_path(PAGES[u.path]).read_bytes(), "text/html; charset=utf-8")
             elif u.path == "/api/labels":
                 self.json(read_labels())
+            elif u.path == "/api/genres":
+                self.json(state.genres())
             elif u.path == "/api/refresh":
                 fetched = LIKES.stat().st_mtime if LIKES.exists() else None
                 self.json({**state.job, "fetched_at": fetched, **settings()})
@@ -186,6 +215,11 @@ def make_handler(state):
                 if not state.start_refresh(username):
                     return self.send(409, b"a refresh is already running", "text/plain")
                 self.json(state.job)
+            elif self.path == "/api/genres":
+                try:
+                    self.json(state.edit_genre(body))
+                except ValueError as e:
+                    return self.send(400, str(e).encode(), "text/plain; charset=utf-8")
             elif self.path == "/api/rebuild":
                 if state.refreshing:
                     return self.send(409, b"a refresh is running", "text/plain")

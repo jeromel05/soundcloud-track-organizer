@@ -2,7 +2,8 @@
 
 Cheap (no audio), so it also covers DRM tracks, and much more reliable than audio zero-shot when it fires.
 Titles that name a rapper ("Chief Keef - Citgo (… Blend)") get "rap edit", or "rap" if the rapper uploaded it.
-Extend GENRE_PATTERNS / RAPPERS freely: matching is case- and accent-insensitive.
+GENRE_PATTERNS are the built-in genres: edit yours with `sctag genres` or the page's Genres tab (sctag/genres.py).
+Extend RAPPERS freely: matching is case- and accent-insensitive.
 """
 
 import re
@@ -106,7 +107,6 @@ _RAPPER_RE = re.compile(
     + "|".join(sorted({re.escape(norm(n)) for n in RAPPERS.split("|") if n.strip()}, key=len, reverse=True))
     + r")\b"
 )
-_GENRE_RE = {tag: re.compile("|".join(pats)) for tag, pats in GENRE_PATTERNS.items()}
 
 
 def artist_credits(title):
@@ -126,21 +126,27 @@ def rappers_in(title):
 
 def text_tags(track, kind="tracks"):
     """[(tag, source)] with source in title / genre / tags; first source wins per tag."""
+    from .genres import compiled  # imported here: genres builds on this module
+
+    vocab = compiled()
     found = {}
     for source, text in (
         ("title", track.get("title")),
         ("genre", track.get("sc_genre")),
         ("tags", track.get("sc_tags")),
     ):
-        in_text = [tag for tag, rx in _GENRE_RE.items() if rx.search(norm(text))]
+        in_text = [tag for tag, rx in vocab.patterns.items() if rx.search(norm(text))]
         if source == "tags" and len(in_text) >= TAG_STUFFING:  # "Dembow Reggaetón Hardstyle Techno ..." = SEO
             continue
         for tag in in_text:
             found.setdefault(tag, source)
-    if found.keys() & BRAZILIAN_FUNK:
-        found.setdefault("baile funk", next(found[g] for g in found if g in BRAZILIAN_FUNK))
+    # the rules below follow the built-in genres wherever you renamed or merged them (and stop if you deleted them)
+    funk = [g for g in found if vocab.origins.get(g, set()) & BRAZILIAN_FUNK]
+    if funk and (baile := vocab.current.get("baile funk")):
+        found.setdefault(baile, found[funk[0]])
     if kind == "tracks" and (names := rappers_in(track.get("title"))):
         uploader = re.sub(r"[^a-z0-9]", "", norm(track.get("artist")))
         own_upload = any(re.sub(r"[^a-z0-9]", "", n) == uploader for n in names)
-        found["rap" if own_upload else "rap edit"] = "title"
+        if tag := vocab.current.get("rap" if own_upload else "rap edit"):
+            found[tag] = "title"
     return list(found.items())
