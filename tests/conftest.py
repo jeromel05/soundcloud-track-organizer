@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from sctag import analyze, classify, config, genres, playlists, report
+from sctag import analyze, classify, config, genres, playlists, report, search
 from sctag.models import BINARY_HEADS, HEADS, REGRESSION_HEADS, unit
 
 
@@ -26,6 +26,13 @@ class FakeEncoders:
     clip_text = clap_text
 
 
+FAKE_LABELS = {
+    "genre": [f"Electronic---{i}" for i in range(12)],
+    "moodtheme": [f"theme {i}" for i in range(8)],
+    **{k: [k, f"not {k}"] for k in BINARY_HEADS},
+}
+
+
 def fake_window(rng):
     sizes = {"genre": 12, "moodtheme": 8, **dict.fromkeys(REGRESSION_HEADS, 1)}
     return {
@@ -45,7 +52,7 @@ def library(tmp_path, monkeypatch):
     monkeypatch.setattr(analyze, "LIKES", data / "likes.json")
     monkeypatch.setattr(analyze, "KIND_OVERRIDES", data / "kind_overrides.json")
     monkeypatch.setattr(classify, "LABELS", data / "labels.json")
-    for module in (analyze, report):
+    for module in (analyze, report, search):
         monkeypatch.setattr(module, "ANALYSIS", data / "analysis")
     out = data / "analysis" / "tracks"
     out.mkdir(parents=True)
@@ -54,17 +61,18 @@ def library(tmp_path, monkeypatch):
         | {"sc_genre": "", "sc_tags": "", "liked_at": f"2024-01-0{i}T00:00:00Z", "uploaded_at": "2023-01-01T00:00:00Z"}
         for i in (4, 3, 2, 1)
     ]
-    labels = {"genre": [f"Electronic---{i}" for i in range(12)], "moodtheme": [f"theme {i}" for i in range(8)]}
-    labels |= {k: [k, f"not {k}"] for k in BINARY_HEADS}
     rng = np.random.default_rng(0)
     for t in likes:
-        rec, arrays = analyze.summarize(labels, t, "tracks", [50.0, 100.0], [fake_window(rng), fake_window(rng)], None)
+        rec, arrays = analyze.summarize(
+            FAKE_LABELS, t, "tracks", [50.0, 100.0], [fake_window(rng), fake_window(rng)], None
+        )
         (out / f"{t['id']}.json").write_text(json.dumps(rec))
         np.savez(out / f"{t['id']}.npz", **arrays)
 
-    def build():
+    def build(kinds=("tracks",)):
         (data / "likes.json").write_text(json.dumps(likes))
-        report.build(["tracks"], enc=FakeEncoders())
-        return config.report_path("tracks").read_text()
+        report.build(kinds, enc=FakeEncoders())
+        page = config.report_path("tracks")
+        return page.read_text() if page.exists() else None
 
     return SimpleNamespace(data=data, analysis=out, likes=likes, build=build)

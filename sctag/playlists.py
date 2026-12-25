@@ -69,9 +69,10 @@ def load_library():
     Your own posts and reposts (in likes.json too) are left out unless you also liked them.
     """
     analyzed = {}
-    for kind in KINDS:
-        if not (path := library_path(kind)).exists():
-            sys.exit("no tags yet: run  sctag report")
+    paths = {kind: path for kind in KINDS if (path := library_path(kind)).exists()}
+    if not paths:
+        sys.exit("no tags yet: run  sctag report")
+    for kind, path in paths.items():
         analyzed.update({r["id"]: (kind, r) for r in json.loads(path.read_text())})
     labels, overrides = load_labels(), load_overrides()
     library = {kind: [] for kind in KINDS}
@@ -142,16 +143,18 @@ def save_picks(entries):
 def load_picks(library):
     """data/playlists.json, with new candidates appended (not picked). Returns (entries, number added)."""
     entries = json.loads(PLAYLISTS.read_text()) if PLAYLISTS.exists() else []
-    known = {key(e) for e in entries}
-    new = [c for c in candidates(library) if key(c) not in known]
-    if new:
-        save_picks(entries + new)
     for e in entries:
+        if not isinstance(e, dict):
+            sys.exit(f"{PLAYLISTS}: each playlist needs to be an object, not {e!r}")
         if e.get("kind") not in KINDS or not isinstance(e.get("title"), str) or not any(f in e for f in FILTERS):
             sys.exit(f"{PLAYLISTS}: each playlist needs a title, a kind (tracks / sets) and a filter ({e})")
     titles = Counter(e["title"] for e in entries if e.get("make"))
     if dup := [t for t, c in titles.items() if c > 1]:
         sys.exit(f"{PLAYLISTS}: two picked playlists have the same title: {dup}")
+    known = {key(e) for e in entries}
+    new = [c for c in candidates(library) if key(c) not in known]
+    if new:
+        save_picks(entries + new)
     return entries + new, len(new)
 
 
@@ -216,12 +219,16 @@ def browser_script(picked, client_id, pauses=PAUSES):
 def write_script(picked):
     PLAYLISTS_SCRIPT.write_text(browser_script(picked, scrape_client_id()))
     minutes = round(len(picked) * sum(PAUSES["write"]) / 2 / 60) or 1
+    if sys.platform == "darwin":
+        keys, copy = "Cmd+Option+I", "pbcopy <"
+    else:
+        keys, copy = "Ctrl+Shift+I", "xclip -selection clipboard"
     print(f"""
 Wrote {short(PLAYLISTS_SCRIPT)}. To make the playlists (takes about {minutes} min, it pauses between requests):
   1. In Firefox, open soundcloud.com, logged in. Keep this tab open until it's done.
-  2. Open the developer tools (Cmd+Option+I) and click the Console tab.
-  3. Copy the whole script:  pbcopy < {short(PLAYLISTS_SCRIPT)}
-  4. Click in the console, paste (Cmd+V) and press Enter. The first time, Firefox asks you to type
+  2. Open the developer tools ({keys}) and click the Console tab.
+  3. Copy the whole script:  {copy} {short(PLAYLISTS_SCRIPT)}
+  4. Click in the console, paste and press Enter. The first time, Firefox asks you to type
      allow pasting  and press Enter, then paste again.
   5. It lists what it will do and asks you to confirm. Progress shows in the console.
 Rerun  sctag playlists --browser  and paste the new script to update the playlists later.""")

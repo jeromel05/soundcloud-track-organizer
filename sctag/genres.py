@@ -150,10 +150,18 @@ def _relabel(old, new):
     return {"labels": n_labels, "playlists": n_playlists, "unpicked": unpicked}
 
 
+def _check_exists(name, vocab):
+    used = {g for e in _read_json(LABELS, {}).values() for g in e.get("genres") or ()}  # your own tags
+    if name not in vocab and name not in used | {e.get("genre") for e in _read_json(PLAYLISTS, [])}:
+        raise ValueError(f"there is no genre called {name}")
+
+
 def save(name, words=None, new_name=None):
     """Add a genre or change its words; with new_name, rename it (or merge it into an existing genre)."""
     name, new = clean(name), clean(new_name or name)
     vocab = copy.deepcopy(vocabulary())
+    if new != name:
+        _check_exists(name, vocab)
     entry = vocab.get(name, {"words": [], "builtin": []})
     if words is not None:
         entry["words"] = check_words(words)
@@ -175,6 +183,7 @@ def delete(name):
     """Remove a genre: no more tagging from titles / tags, and gone from your labels and playlist picks."""
     name = clean(name)
     vocab = copy.deepcopy(vocabulary())
+    _check_exists(name, vocab)
     if vocab.pop(name, None) is not None:
         _write(vocab)
     return {"name": name, **_relabel(name, None)}

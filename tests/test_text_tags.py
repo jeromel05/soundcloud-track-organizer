@@ -50,3 +50,18 @@ def test_ambiguous_names_only_count_as_whole_credits():
     assert rappers_in("Future - Mask Off (edit)") == {"future"}
     assert rappers_in("the future of club music") == set()
     assert artist_credits("Drake x Future feat. Young Thug - Song") >= {"drake", "future", "young thug"}
+
+
+def test_ordinary_words_are_not_rappers():
+    for title in ("Ma che bello", "Autumn Leaves (deep mix)", "Kano sunset"):
+        assert tags(title=title) == {}
+    assert "rap edit" in tags(title="Kano - Song (club mix)")  # a whole artist credit still counts
+
+
+def test_words_that_contain_a_genre():
+    assert tags(title="Entrance to the void") == {} and tags(title="Biotechnology podcast") == {}
+    assert set(tags(title="Psytrance and hardtechno")) == {"trance", "techno", "hard techno"}
+
+
+def test_brazilian_funk_tags_are_one_family_not_stuffing():
+    assert "mandelão" in tags(tag_list="funk bruxaria mandelao automotivo")

@@ -208,6 +208,7 @@ td:last-child { text-align: right; font-variant-numeric: tabular-nums; color: va
     </div>
     <div class="status"><span id="count"></span><button id="fclear" class="btn link" hidden>Clear filters</button></div>
     <div class="grid" id="grid"></div>
+    <div id="gridend"></div>
   </div>
   <div id="vibe" hidden>
     <p class="note"></p>
@@ -270,8 +271,9 @@ document.title = SETS ? "Sets · SoundCloud likes" : "Tracks · SoundCloud likes
 $(SETS ? "#k-sets" : "#k-tracks").classList.add("on");
 const subExtra = [];  // "likes fetched …", "since …"
 function setSub() {
-  const w = T.filter(t => t.pending).length;
-  $("#sub").textContent = [`${T.length - w} ${SETS ? "sets" : "tracks"}`, ...(w ? [`${w} waiting for analysis`] : []),
+  const w = T.filter(t => t.pending && t.pending !== "drm").length, drm = T.filter(t => t.pending === "drm").length;
+  $("#sub").textContent = [`${T.length - w - drm} ${SETS ? "sets" : "tracks"}`, ...(w ? [`${w} waiting for analysis`] : []),
+    ...(drm ? [`${drm} copy-protected`] : []),
     ...(LIVE ? [] : ["run sctag serve for live search and labelling"]),
     ...subExtra].join(" · ");
 }
@@ -301,8 +303,8 @@ const releaseSort = () => $("#sort").value.includes("releases");
 const dateText = t => `<span title="${esc(allDates(t).join(" · "))}">${
   releaseSort() ? `released ${day(released(t))}` : added(t).map((x, i) => i ? day(x) : x).join(" ")}</span>`;
 let busy = false;  // a refresh is running
-// during a refresh every waiting track gets (re)tried; "failed" = the last attempt failed (DRM, geo-blocked, network…)
-const pendText = t => busy ? "◌ analyzing…" : t.pending === "failed" ? "couldn’t be analyzed" : "◌ not analyzed yet";
+// during a refresh every waiting track gets (re)tried; "failed" = the last attempt failed (geo-blocked, network…)
+const pendText = t => t.pending === "drm" ? "copy-protected: can’t be analyzed" : busy ? "◌ analyzing…" : t.pending === "failed" ? "couldn’t be analyzed" : "◌ not analyzed yet";
 function card(t) {
   if (t.pending) return `<div class="card wait" data-i="${t.idx}"><img loading="lazy" src="${esc(art(t))}" alt="">
     <div class="b"><div class="t">${esc(t.title)}</div><div class="a">${esc(t.artist)}${sourceTags(t)}</div>
@@ -371,18 +373,31 @@ for (const [id, key] of [["#fm", "m"], ["#fg", "g"], ["#fe", "e"], ["#fs", "s"]]
   const n = e.target.closest(".chip")?.dataset.n; if (n == null) return;
   sel[key].has(n) ? sel[key].delete(n) : sel[key].add(n);
   if (key === "s") savePrefs();
-  renderChips(); render();
+  renderChips(); render(true);
 };
 $("#erow").hidden = !SETS;
 if (!T.some(t => t.posted || t.reposted)) $("#srow").title = "press Refresh likes to fetch your posts and reposts";
 const norm = s => (s || "").toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "");
 const textOf = t => norm([t.title, t.artist, t.sc_genre, t.sc_tags].join(" "));
 T.forEach(t => t._text = textOf(t));
-function render() {
-  const lo = +$("#bmin").value, hi = +$("#bmax").value, words = norm($("#q").value).split(/\s+/).filter(Boolean);
-  $("#bl").textContent = `${lo}–${hi}`;
+const BATCH = 120;  // cards drawn at first, and each time you scroll to the end of them
+let found = [], drawn = 0;
+function drawMore() {
+  if (drawn >= found.length) return;
+  $("#grid").insertAdjacentHTML("beforeend", found.slice(drawn, drawn + BATCH).map(card).join(""));
+  drawn = Math.min(drawn + BATCH, found.length);
+  watchEnd();
+}
+const more = new IntersectionObserver(e => e.some(x => x.isIntersecting) && drawMore(), { rootMargin: "1000px" });
+// observing it anew reports it even if it was in view all along: a tall screen needs more than one batch
+function watchEnd() { more.unobserve($("#gridend")); more.observe($("#gridend")); }
+function render(top = false) {  // top: another search, sort or filter, so start again from the first cards
+  // the ends of the BPM range are open: "200" includes everything faster
+  const [min, max] = [+$("#bmin").value, +$("#bmax").value], words = norm($("#q").value).split(/\s+/).filter(Boolean);
+  $("#bl").textContent = `${min}–${max}${max < +$("#bmax").max ? "" : "+"}`;
+  const lo = min > +$("#bmin").min ? min : 0, hi = max < +$("#bmax").max ? max : Infinity;
   // tracks still waiting for analysis have no moods, genres, energy or BPM: hidden as soon as one of those is used
-  const tagged = sel.m.size || sel.g.size || sel.e.size || lo > +$("#bmin").min || hi < +$("#bmax").max;
+  const tagged = sel.m.size || sel.g.size || sel.e.size || bpmOn();
   const ok = t => words.every(w => t._text.includes(w)) && (sel.s.size === 0 || sourcesOf(t).some(n => sel.s.has(n)))
     && (t.pending ? !tagged : analyzedOk(t));
   const analyzedOk = t => [...sel.m].every(m => t.clap_moods.some(x => x[0] === m))
@@ -394,10 +409,13 @@ function render() {
   $("#count").textContent = list.length === T.length ? "" : `${list.length} of ${T.length} ${SETS ? "sets" : "tracks"}`;
   $("#fclear").hidden = !n;
   $("#ftoggle").innerHTML = `Filters${n ? `<b>${n}</b>` : ""}`;
-  $("#grid").innerHTML = list.map(card).join("") || '<p class="sub">Nothing matches.</p>';
+  found = list;
+  drawn = Math.min(top ? BATCH : Math.max(drawn, BATCH), list.length);
+  $("#grid").innerHTML = list.slice(0, drawn).map(card).join("") || '<p class="sub">Nothing matches.</p>';
+  watchEnd();
 }
-$("#bmin").oninput = $("#bmax").oninput = $("#q").oninput = render;
-$("#sort").onchange = () => { savePrefs(); render(); };
+$("#bmin").oninput = $("#bmax").oninput = $("#q").oninput = () => render(true);
+$("#sort").onchange = () => { savePrefs(); render(true); };
 // the filter panel folds away; open by default on a wide screen, remembered per page
 const FOLD = `sctag-filters-${D.kind}`;
 let foldPref = null;
@@ -410,7 +428,7 @@ $("#ftoggle").onclick = () => {
 $("#fclear").onclick = () => {
   Object.values(sel).forEach(x => x.clear());
   $("#bmin").value = $("#bmin").min; $("#bmax").value = $("#bmax").max;
-  savePrefs(); renderChips(); render();
+  savePrefs(); renderChips(); render(true);
 };
 
 // ---- vibe / cover search: examples baked in at build time, plus a live box when served
@@ -430,7 +448,9 @@ for (const mode of ["vibe", "cover"]) {
     const q = form.q.value.trim(); if (!q) return;
     const out = box.querySelector(".results");
     out.innerHTML = '<p class="sub">Searching… (the first search loads the models, ~20 s)</p>';
-    const hits = await (await fetch(`/api/search?kind=${D.kind}&mode=${mode}&q=${encodeURIComponent(q)}`)).json();
+    const res = await fetch(`/api/search?kind=${D.kind}&mode=${mode}&q=${encodeURIComponent(q)}`);
+    if (!res.ok) { out.innerHTML = `<p class="sub">The search failed: ${esc(await res.text())}</p>`; return; }
+    const hits = await res.json();
     out.innerHTML = hits.map(([id]) => byId.get(id)).filter(Boolean).map(card).join("");
     box.querySelector(".examples").hidden = true;
   };
@@ -523,7 +543,7 @@ $("#retrain").onclick = () => rebuildPages($("#retrain"), "Retraining… (~1 min
 
 // ---- genres (served only): add, rename / merge, delete, and the words that tag them from titles / tags
 let G = [];
-const parseWords = v => (v.match(/\/(?:\\.|[^/])+\/|[^,]+/g) || []).map(w => w.trim()).filter(Boolean);
+const parseWords = v => (v.match(/\s*\/(?:\\.|[^/])+\/\s*(?=,|$)|[^,]+/g) || []).map(w => w.trim()).filter(Boolean);
 const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
 async function loadGenres() {
   const r = await (await fetch("/api/genres")).json();
@@ -663,7 +683,8 @@ function open(i, play = true) {
     <div style="margin-top:6px"><a href="${esc(t.url)}" target="_blank">Open on SoundCloud ↗</a></div></div></div>`;
   if (t.pending) {
     d.innerHTML = `${head}<p class="facts">${length(t)} · SoundCloud genre: <b>${esc(t.sc_genre || "—")}</b></p>
-      <p class="pend">${t.pending === "failed" && !busy ? "The last attempt to analyze this track failed (often DRM or geo-blocking), so it has no tags yet."
+      <p class="pend">${t.pending === "drm" ? "This track is copy-protected (DRM), so its audio can’t be analyzed. It has no tags here."
+        : t.pending === "failed" && !busy ? "The last attempt to analyze this track failed (often geo-blocking or the network), so it has no tags yet."
         : "Tags appear once this track is analyzed."}</p>`;
   } else d.innerHTML = `${head}
     <p class="facts">${length(t)} ·

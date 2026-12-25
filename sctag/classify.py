@@ -6,11 +6,13 @@ per genre on the audio embeddings, trained on labelled tracks only. Tracks use C
 per-window CLAP embeddings, so a CLAP-only twin tags each window of a set.
 """
 
+import hashlib
 import json
+import threading
 
 import numpy as np
 from sklearn.linear_model import LogisticRegression
-from sklearn.model_selection import KFold, cross_val_predict
+from sklearn.model_selection import StratifiedKFold, cross_val_predict
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
@@ -53,13 +55,41 @@ def cutoff(y, p):
     return float(p[order[ok[-1] + 2]]) if len(ok) else None
 
 
+def training_genres(recs, labels):
+    aliases = audio_aliases()
+    return [track_genres(r, labels, aliases) for r in recs]
+
+
+_last = {}  # the last trained model, by what it was trained on
+_last_lock = threading.Lock()
+
+
+def genre_model(recs, clap, effnet, labels):
+    """A GenreModel, trained again only if the labelled tracks or their genres changed since the last time."""
+    y_sets = training_genres(recs, labels)
+    lab = np.array([s is not None for s in y_sets], dtype=bool)
+    h = hashlib.sha256(repr([sorted(s) for s in y_sets if s is not None]).encode())
+    for x in (clap[lab], effnet[lab]):
+        h.update(x.tobytes())
+    with _last_lock:
+        if (key := h.hexdigest()) not in _last:
+            model = GenreModel(recs, clap, effnet, labels)
+            _last.clear()
+            _last[key] = model
+        return _last[key]
+
+
 class GenreModel:
     """Trained on construction; scores are probability / cutoff, so >= 1 means "tag it"."""
 
     def __init__(self, recs, clap, effnet, labels):
-        aliases = audio_aliases()
-        y_sets = [track_genres(r, labels, aliases) for r in recs]
-        lab = np.array([s is not None for s in y_sets])
+        self._train(training_genres(recs, labels), clap, effnet)
+
+    def _train(self, y_sets, clap, effnet):
+        lab = np.array([s is not None for s in y_sets], dtype=bool)
+        if not lab.any():  # nothing to learn from
+            self.genres, self.full, self.clap_only = [], ([], np.zeros(0)), ([], np.zeros(0))
+            return
         counts = {}
         for s in y_sets:
             for g in s or ():
@@ -68,7 +98,7 @@ class GenreModel:
             (g for g, c in counts.items() if c >= MIN_POSITIVES and lab.sum() - c >= MIN_POSITIVES),
             key=lambda g: -counts[g],
         )
-        Y = np.array([[g in (s or ()) for g in self.genres] for s in y_sets], dtype=bool).reshape(len(recs), -1)[lab]
+        Y = np.array([[g in (s or ()) for g in self.genres] for s in y_sets], dtype=bool).reshape(len(y_sets), -1)[lab]
         self.full = self._fit(self.features(clap, effnet)[lab], Y)
         self.clap_only = self._fit(unit(clap)[lab], Y)
 
@@ -79,7 +109,7 @@ class GenreModel:
     @staticmethod
     def _fit(X, Y):
         models, cuts = [], []
-        folds = KFold(5, shuffle=True, random_state=0)
+        folds = StratifiedKFold(5, shuffle=True, random_state=0)
         for y in Y.T:
             clf = make_pipeline(StandardScaler(), LogisticRegression(C=0.05, max_iter=2000, class_weight="balanced"))
             cv = cross_val_predict(clf, X, y, cv=folds, method="predict_proba", n_jobs=-1)[:, 1]

@@ -126,3 +126,12 @@ def test_empty_playlists_are_never_planned():
 
     library = {"tracks": [], "sets": []}
     assert plan([{"make": True, "title": "kuduro", "kind": "tracks", "genre": "kuduro"}], library) == {}
+
+
+def test_unknown_genres_cannot_be_renamed_or_deleted(files):
+    for edit in (lambda: genres.save("tehcno", new_name="club"), lambda: genres.delete("tehcno")):
+        with pytest.raises(ValueError, match="no genre called tehcno"):
+            edit()
+    assert not genres.edited()
+    files[0].write_text(json.dumps({"1": {"genres": ["my tag"]}}))  # only in your labels: fine
+    assert genres.save("my tag", new_name="club")["labels"] == 1

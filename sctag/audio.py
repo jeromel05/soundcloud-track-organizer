@@ -33,12 +33,19 @@ def decode(url, start):
     """WIN_S seconds of mono float32 audio at SR, starting at `start` seconds."""
     tail = ["-t", str(WIN_S), "-ac", "1", "-ar", str(SR), "-f", "f32le", "-"]
     # Fast input seek first; some ffmpeg builds return nothing when input-seeking into HLS streams,
-    # so fall back to output seek (decodes from the start, slower but reliable).
+    # or fail, so fall back to output seek (decodes from the start, slower but reliable).
+    out, error = b"", None
     for cmd in ([FFMPEG, "-loglevel", "error", "-ss", str(start), "-i", url, *tail],
                 [FFMPEG, "-loglevel", "error", "-i", url, "-ss", str(start), *tail]):  # fmt: skip
-        out = subprocess.run(cmd, capture_output=True, check=True, timeout=300).stdout
+        try:
+            out = subprocess.run(cmd, capture_output=True, check=True, timeout=300).stdout
+        except subprocess.SubprocessError as e:
+            error = e
+            continue
         if len(out) >= 4 * SR * 5:
             break
+    if not out and error:
+        raise error
     return np.frombuffer(out, dtype=np.float32)
 
 

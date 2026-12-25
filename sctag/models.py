@@ -7,6 +7,7 @@ import json
 import logging
 import os
 import sys
+import threading
 import urllib.request
 
 import numpy as np
@@ -82,6 +83,7 @@ class Encoders:
         self.clap_proc = ClapProcessor.from_pretrained(CLAP_MODEL)
         self.clip = CLIPModel.from_pretrained(CLIP_MODEL).to(self.dev).eval()
         self.clip_proc = CLIPProcessor.from_pretrained(CLIP_MODEL)
+        self.text_lock = threading.Lock()  # tokenizers can't be shared between threads: a search during a rebuild
 
     @staticmethod
     def _emb(out):
@@ -100,18 +102,18 @@ class Encoders:
         return self._run(self.clap.get_audio_features, inputs)
 
     def clap_text(self, texts):
-        return self._run(
-            self.clap.get_text_features, self.clap_proc.tokenizer(texts, padding=True, return_tensors="pt")
-        )
+        with self.text_lock:
+            inputs = self.clap_proc.tokenizer(texts, padding=True, return_tensors="pt")
+        return self._run(self.clap.get_text_features, inputs)
 
     def clip_image(self, img):
         inputs = self.clip_proc(images=img, return_tensors="pt")
         return self._run(self.clip.get_image_features, {"pixel_values": inputs["pixel_values"]})[0]
 
     def clip_text(self, texts):
-        return self._run(
-            self.clip.get_text_features, self.clip_proc.tokenizer(texts, padding=True, return_tensors="pt")
-        )
+        with self.text_lock:
+            inputs = self.clip_proc.tokenizer(texts, padding=True, return_tensors="pt")
+        return self._run(self.clip.get_text_features, inputs)
 
 
 class AudioModels(Encoders):

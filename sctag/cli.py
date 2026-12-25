@@ -125,8 +125,7 @@ def cmd_models(args):
 
 
 def since(value):
-    datetime.date.fromisoformat(value)  # raises on anything but YYYY-MM-DD
-    return value
+    return datetime.date.fromisoformat(value).isoformat()  # dates are compared as text: always YYYY-MM-DD
 
 
 GENRES_HELP = """\

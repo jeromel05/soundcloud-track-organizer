@@ -31,9 +31,9 @@ GENRE_PATTERNS = {
     "drill": [r"\bdrill\b"],
     "rap": [r"\brap\b", r"hip ?-?hop", r"\bplugg\b", r"cloud rap"],
     "trap": [r"\btrap\b"],
-    "techno": [r"techno"],
+    "techno": [r"techno(?!log)"],
     "hard techno": [r"hard ?techno"],
-    "trance": [r"trance"],
+    "trance": [r"(?<!en)trance"],
     "ambient": [r"ambient"],
     "dubstep / bass": [r"dubstep"],
     "drum & bass / jungle": [r"drum ?(and|&|n) ?bass", r"\bdnb\b", r"\bjungle\b"],
@@ -59,14 +59,14 @@ ski mask the slump god | denzel curry | rico nasty | doechii | tyler the creator
 a tribe called quest | wu-tang | ghostface killah | method man | mobb deep | the notorious big | biggie | 2pac
 tupac | snoop dogg | dr dre | eminem | 50 cent | lil kim | missy elliott | ludacris | lil jon | three 6 mafia
 three six mafia | project pat | juicy j | dj paul | ying yang twins | soulja boy | waka flocka | rick ross
-meek mill | jeezy | young jeezy | plies | trina | trick daddy | uncle luke | 2 live crew | ugk | pimp c
-bun b | three 6 | dj unk | dem franchize boyz | speaker knockerz | cash out | rich homie quan | lil keed
+meek mill | jeezy | young jeezy | trick daddy | uncle luke | 2 live crew | ugk | pimp c
+bun b | three 6 | dj unk | dem franchize boyz | speaker knockerz | rich homie quan | lil keed
 lil gotit | rx papi | lazer dim 700 | lazerdim700 | esdeekid | fakemink | rico ace | 2hollis | bossman dlow
 sheff g | kay flock | fivio foreign | central cee | digga d | skepta | stormzy | giggs | headie one | aitch
-slowthai | jme | wiley | dizzee rascal | kano | ghetts | d double e | freeze corleone | pnl | booba | kaaris
+slowthai | jme | dizzee rascal | ghetts | d double e | freeze corleone | pnl | booba | kaaris
 niska | ninho | gazo | tiakola | ateyaba | himra | princess nokia | azealia banks | kodak black | ynw melly
-mexikodro | lucki | autumn | slayr | nettspend | osamason | che | kankan | summrs | rylo rodriguez
-a boogie wit da hoodie | pnb rock | matue | veigh | teto | mc cabelinho | orochi | daboor | shabjdeed | wegz
+mexikodro | lucki | slayr | nettspend | osamason | summrs | rylo rodriguez
+a boogie wit da hoodie | pnb rock | matue | veigh | mc cabelinho | orochi | daboor | shabjdeed | wegz
 marwan pablo | bad bunny
 """.replace("\n", "|")
 # Names that are also ordinary words: only matched as a whole artist credit (e.g. "Future - Honest (… mix)").
@@ -87,6 +87,15 @@ AMBIGUOUS_RAPPERS = {
     "russ",
     "tyga",
     "unk",
+    "autumn",
+    "cash out",
+    "che",
+    "kankan",
+    "kano",
+    "plies",
+    "teto",
+    "trina",
+    "wiley",
 }
 
 
@@ -146,8 +155,11 @@ def text_tags(track, kind="tracks"):
         ("genre", track.get("sc_genre")),
         ("tags", track.get("sc_tags")),
     ):
-        in_text = [tag for tag, rx in vocab.patterns.items() if rx.search(norm(text))]
-        if source == "tags" and len(in_text) >= TAG_STUFFING:  # "Dembow Reggaetón Hardstyle Techno ..." = SEO
+        text = norm(text)
+        in_text = [tag for tag, rx in vocab.patterns.items() if rx.search(text)]
+        # "Dembow Reggaetón Hardstyle Techno ..." = SEO, but Brazilian funk and its subgenres go together
+        families = {"funk" if vocab.origins.get(g, set()) & (BRAZILIAN_FUNK | {"baile funk"}) else g for g in in_text}
+        if source == "tags" and len(families) >= TAG_STUFFING:
             continue
         for tag in in_text:
             found.setdefault(tag, source)

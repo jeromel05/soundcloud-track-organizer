@@ -2,6 +2,7 @@
 
 import numpy as np
 
+from .analyze import kind_of, load_likes, load_overrides
 from .config import ANALYSIS
 from .models import unit
 
@@ -29,8 +30,11 @@ class Index:
 
     @classmethod
     def from_disk(cls, kind):
-        files = sorted((ANALYSIS / kind).glob("*.npz"))
-        return cls(kind, [int(f.stem) for f in files], [load_arrays(f) for f in files])
+        """The analyzed likes that are in the library now: not the ones you unliked or moved to the other kind."""
+        overrides = load_overrides()
+        ids = [t["id"] for t in load_likes() if kind_of(t, overrides) == kind]
+        files = [f for i in ids if (f := ANALYSIS / kind / f"{i}.npz").exists()]
+        return cls(kind, [int(f.stem) for f in files], [load_arrays(f) for f in files]) if files else None
 
     def audio_scores(self, text_emb):
         """Similarity of every like to a CLAP text embedding. Sets match on their best window: one passage is enough."""

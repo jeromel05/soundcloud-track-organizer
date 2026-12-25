@@ -1,5 +1,6 @@
 import numpy as np
 
+from sctag import classify
 from sctag.classify import GenreModel, cutoff
 
 
@@ -35,3 +36,19 @@ def test_nothing_to_learn():
     gm = GenreModel(recs, clap, effnet, {str(r["id"]): {"genres": ["funk"]} for r in recs})  # no negatives
     assert gm.genres == [] and gm.learned() == []
     assert gm.tracks(clap, effnet).shape == (len(recs), 0)
+
+
+def test_model_is_only_trained_again_when_the_labels_change(monkeypatch):
+    recs, clap, effnet, labels, _ = synthetic(40)
+    trained = []
+    monkeypatch.setattr(classify, "_last", {})
+    monkeypatch.setattr(classify, "GenreModel", lambda *a: trained.append(1) or object())
+    model = classify.genre_model(recs, clap, effnet, labels)
+    assert classify.genre_model(recs, clap, effnet, dict(labels)) is model and len(trained) == 1
+    assert classify.genre_model(recs, clap, effnet, {**labels, "0": {"genres": ["ambient"]}}) is not model
+    assert len(trained) == 2
+
+
+def test_no_tracks_at_all():
+    gm = GenreModel([], np.zeros((1, 0)), np.zeros((1, 0)), {})
+    assert gm.learned() == [] and gm.windows(np.ones((3, 16))).shape == (3, 0)
