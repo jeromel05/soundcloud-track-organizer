@@ -47,6 +47,8 @@ sctag run <username>      # fetch likes, analyze everything, build the reports
 sctag serve               # then open http://127.0.0.1:8765
 ```
 
+Or start with `sctag serve` and press "Refresh likes" in the page: it asks for your username and does the same.
+
 The first run takes a while: about 3.5 hours for 1,700 likes on an M-series Mac, mostly streaming audio.
 It's resumable, and rerunning it later only analyzes new likes. To run it overnight on a Mac (plugged in,
 lid open), or to start it later with `--at 23:00`:
@@ -95,7 +97,8 @@ is made until you pick it:
    `{"make": true, "title": "dark fast funk", "kind": "tracks", "genre": "baile funk", "mood": "dark", "bpm": [130, 200]}`.
 3. Rerun `sctag playlists` to check the picks, then `sctag playlists --browser`. It writes
    `data/playlists_browser.js` and prints how to run it: open soundcloud.com, logged in, open the developer
-   console (Cmd+Option+I > Console), paste the script (`pbcopy < data/playlists_browser.js`) and press Enter.
+   console (Cmd+Option+I, or Ctrl+Shift+I on Linux), paste the script and press Enter. To copy it:
+   `pbcopy < data/playlists_browser.js`, or `xclip -selection clipboard data/playlists_browser.js` on Linux.
    Firefox first asks you to type `allow pasting`. The script lists the changes and asks before making them.
    To update the playlists after labelling or a new `sctag report`, make and paste a new script.
 
@@ -172,7 +175,7 @@ sctag/
   serve.py              local server: live search, labelling, retrain, refresh
   playlists.py          your picked tags -> private SoundCloud playlists
   playlists_browser.js  the script that makes them in your browser (the only part that writes)
-tests/                  pytest, no models or network needed (the browser script tests need Node.js)
+tests/                  pytest, no models or network needed (the playlist script and report page tests need Node.js)
 data/                   everything about your likes (not in git)
 models/                 Essentia models (not in git)
 ```
@@ -187,7 +190,8 @@ ruff check . && ruff format .
 
 ## Limits
 
-- DRM-protected major-label tracks can't be streamed and are skipped (about 3 % of likes).
+- DRM-protected major-label tracks can't be streamed and are skipped (about 3 % of likes). They aren't tried again:
+  to retry one, delete its `data/analysis/<kind>/<track id>.error`.
 - BPM is often off by half or double; treat it as approximate.
 - For personal use. The Essentia models are under a non-commercial Creative Commons license
   ([details](https://essentia.upf.edu/models.html)).

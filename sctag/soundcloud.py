@@ -11,7 +11,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from .config import CLIENT_ID, DATA, LIKES, save_settings, settings
+from .config import CLIENT_ID, DATA, LIKES, save_settings, settings, write_text
 
 API = "https://api-v2.soundcloud.com"
 UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36"
@@ -151,7 +151,7 @@ def save_likes(username, since=None):
     likes = merge(fetch_likes(c, user["id"]), fetch_uploads(c, user["id"]), fetch_reposts(c, user["id"]))
     likes = skip_before(likes, settings().get("liked_since"))
     before = {t["id"] for t in json.loads(LIKES.read_text())} if LIKES.exists() else set()
-    LIKES.write_text(json.dumps(likes, indent=1, ensure_ascii=False))
+    write_text(LIKES, json.dumps(likes, indent=1, ensure_ascii=False))
     new = {t["id"] for t in likes} - before
     log.info("wrote %d likes, posts and reposts to %s (%d new)", len(likes), LIKES, len(new))
     return new

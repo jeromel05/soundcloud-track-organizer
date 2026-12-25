@@ -1,5 +1,9 @@
+import json
+from types import SimpleNamespace
+
 import pytest
 
+from sctag import analyze
 from sctag.analyze import energy_summary, kind_of, window_starts
 from sctag.config import ENERGY_COOL, ENERGY_HOT, SET_MAX_WINDOWS, WIN_S
 
@@ -36,10 +40,6 @@ def test_energy_arc_of_mixed_sets():
 
 
 def test_waiting_lists_unanalyzed_likes_of_one_kind(tmp_path, monkeypatch):
-    import json
-
-    from sctag import analyze
-
     likes = [
         {"id": 1, "duration_s": 200},  # analyzed track
         {"id": 2, "duration_s": 200},  # new track
@@ -53,5 +53,45 @@ def test_waiting_lists_unanalyzed_likes_of_one_kind(tmp_path, monkeypatch):
     monkeypatch.setattr(analyze, "LIKES", tmp_path / "likes.json")
     monkeypatch.setattr(analyze, "ANALYSIS", tmp_path)
     monkeypatch.setattr(analyze, "KIND_OVERRIDES", tmp_path / "none.json")
-    assert [(t["id"], t["pending"]) for t in analyze.waiting("tracks")] == [(2, "queued"), (3, "failed")]
+    assert [(t["id"], t["pending"]) for t in analyze.waiting("tracks")] == [(2, "queued"), (3, "drm")]
     assert [t["id"] for t in analyze.waiting("sets")] == [4]
+
+
+@pytest.fixture
+def analyzed(library, monkeypatch):
+    """The likes of `library`, not analyzed yet; returns the ids that analyze() goes for."""
+    ids = []
+    for f in library.analysis.iterdir():
+        f.unlink()
+    (library.data / "likes.json").write_text(json.dumps(library.likes))
+    monkeypatch.setattr(analyze, "_analyze_all", lambda kind, todo, *a: ids.extend(t["id"] for t in todo) or [])
+    return ids
+
+
+def test_sample_never_repeats_likes(analyzed):
+    analyze.analyze("tracks", sample=10)
+    assert analyzed == [4, 3, 2, 1]
+    analyzed.clear()
+    analyze.analyze("tracks", sample=2)
+    assert analyzed == [4, 1]
+    assert analyze.analyze("sets", sample=5) == []  # none of this kind
+
+
+def test_drm_protected_tracks_are_not_tried_again(library, analyzed):
+    (library.analysis / "3.error").write_text("DownloadError('This video is DRM protected')")
+    (library.analysis / "2.error").write_text("HTTPError('timed out')")
+    analyze.analyze("tracks")
+    assert analyzed == [4, 2, 1]
+
+
+def test_prefetch_limits_what_is_in_memory():
+    started = []
+    pool = SimpleNamespace(submit=lambda fn, item: started.append(item) or fn(item))
+    sizes, done = [30, 30, 30, 90, 5, 5, 5], []
+    jobs = analyze.prefetch(pool, lambda i: i, range(7), ahead=3, size=lambda i: sizes[i], max_size=70)
+    for item, result in jobs:
+        assert item == result
+        in_memory = [sizes[i] for i in started if i not in done]
+        assert len(in_memory) <= 3 and (sum(in_memory) <= 70 or len(in_memory) <= 2)  # one too big goes alone
+        done.append(item)
+    assert done == list(range(7))

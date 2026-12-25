@@ -6,15 +6,25 @@ the title / tags (text_tags) and the genre model trained on both (classify). Moo
 
 import json
 import logging
-import sys
+import zipfile
 from collections import Counter
 from pathlib import Path
 
 import numpy as np
 
-from .analyze import energy_summary, load_likes, waiting
-from .classify import MIN_POSITIVES, GenreModel, load_labels
-from .config import ANALYSIS, ENERGY_COOL, ENERGY_HOT, ENERGY_MAJORITY, KINDS, library_path, report_path
+from .analyze import energy_summary, kind_of, load_likes, load_overrides, waiting
+from .classify import MIN_POSITIVES, genre_model, load_labels
+from .config import (
+    ANALYSIS,
+    ENERGY_COOL,
+    ENERGY_HOT,
+    ENERGY_MAJORITY,
+    KINDS,
+    LIKES,
+    library_path,
+    report_path,
+    write_text,
+)
 from .genres import vocabulary
 from .models import unit
 from .search import Index, best, load_arrays
@@ -70,11 +80,22 @@ LIBRARY_FIELDS = ("id", "title", "artist", "url", "text_genres", "guess_genres",
 
 def load(kind):
     """Analyzed likes of this kind that are still liked, in like order, with fresh metadata from likes.json."""
-    src, recs, arrays = ANALYSIS / kind, [], []
+    src, overrides, recs, arrays = ANALYSIS / kind, load_overrides(), [], []
     for t in load_likes():
-        if (f := src / f"{t['id']}.json").exists():
-            recs.append({**json.loads(f.read_text()), **t})
-            arrays.append(load_arrays(src / f"{t['id']}.npz"))
+        if kind_of(t, overrides) != kind:  # moved to the other kind: an older analysis may still be here
+            continue
+        f, npz = src / f"{t['id']}.json", src / f"{t['id']}.npz"
+        if not f.exists():
+            continue
+        try:
+            rec, arr = json.loads(f.read_text()), load_arrays(npz)
+        except (ValueError, EOFError, zipfile.BadZipFile, FileNotFoundError) as e:  # cut off while it was written
+            log.warning("the analysis of %r is damaged (%r): the next run analyzes it again", t["title"], e)
+            f.unlink(missing_ok=True)
+            npz.unlink(missing_ok=True)
+            continue
+        recs.append({**rec, **t})
+        arrays.append(arr)
     return recs, arrays
 
 
@@ -146,27 +167,43 @@ def annotate(kind, recs, arrays, ix, enc, gm, labels):
             tag_set(r, arrays[i]["clap_windows"], gm, moods)
 
 
-def write(kind, recs, ix, enc, gm, labels):
-    vibe = {q: best(ix.audio_scores(e), 6) for q, e in zip(VIBE_QUERIES, enc.clap_text(VIBE_QUERIES), strict=True)}
-    covers = {q: best(ix.cover_scores(e), 6) for q, e in zip(COVER_QUERIES, enc.clip_text(COVER_QUERIES), strict=True)}
+def script_json(obj):
+    """JSON for inside a <script>: titles come from SoundCloud, and "</script>" in one would end the script there."""
+    return json.dumps(obj, ensure_ascii=False).replace("<", "\\u003c")
+
+
+def page(kind, recs, labels, pending, vibe=None, covers=None, learned=()):
+    """The HTML of one report."""
     vocab = list(vocabulary())
     vocab += sorted({g for e in labels.values() for g in e.get("genres", ())} - set(vocab))  # your own tags
     payload = {
         "kind": kind,
         "tracks": recs,
-        "vibe": vibe,
-        "covers": covers,
+        "vibe": vibe or {},
+        "covers": covers or {},
         "moods": list(MOODS),
         "genres": vocab,
         "energy_cut": [ENERGY_HOT, ENERGY_COOL],
-        "learned": gm.learned(),
+        "learned": list(learned),
         "min_positives": MIN_POSITIVES,
-        "pending": waiting(kind),  # liked but not analyzed yet: shown and playable, without tags
+        "pending": pending,
     }
+    return TEMPLATE.read_text().replace("/*DATA*/null", script_json(payload))
+
+
+def empty_page(kind):
+    """What `sctag serve` shows before the first report is built."""
+    return page(kind, [], load_labels(), waiting(kind) if LIKES.exists() else [])
+
+
+def write(kind, recs, ix, enc, gm, labels):
+    vibe = {q: best(ix.audio_scores(e), 6) for q, e in zip(VIBE_QUERIES, enc.clap_text(VIBE_QUERIES), strict=True)}
+    covers = {q: best(ix.cover_scores(e), 6) for q, e in zip(COVER_QUERIES, enc.clip_text(COVER_QUERIES), strict=True)}
     out = report_path(kind)
-    out.write_text(TEMPLATE.read_text().replace("/*DATA*/null", json.dumps(payload, ensure_ascii=False)))
+    # waiting: liked but not analyzed yet, shown and playable without tags
+    write_text(out, page(kind, recs, labels, waiting(kind), vibe, covers, gm.learned()))
     library = [{k: r.get(k) for k in LIBRARY_FIELDS} for r in recs]  # your labels are applied when it's read
-    library_path(kind).write_text(json.dumps(library, ensure_ascii=False))
+    write_text(library_path(kind), json.dumps(library, ensure_ascii=False))
     guessed = sum(bool(r["guess_genres"]) and not r["text_genres"] for r in recs)
     log.info("wrote %s: %d %s, %d untagged ones got a genre guess", out, len(recs), kind, guessed)
 
@@ -178,11 +215,17 @@ def build(kinds=KINDS, enc=None):
 
         enc = Encoders()
     labels = load_labels()
-    data = {kind: load(kind) for kind in KINDS}
+    data = {kind: load(kind) for kind in KINDS if kind in kinds or kind == "tracks"}
+    if not any(data[kind][0] for kind in kinds):
+        log.warning("nothing analyzed yet: run  sctag analyze %s", kinds[0])
+        return
     recs, arrays = data["tracks"]  # the genre model learns from tracks, and also tags set windows
-    if not recs:
-        sys.exit("no tracks analyzed yet: run  sctag analyze tracks")
-    gm = GenreModel(recs, np.stack([a["clap"] for a in arrays]), np.stack([a["effnet"] for a in arrays]), labels)
+    gm = genre_model(
+        recs,
+        np.stack([a["clap"] for a in arrays] or [np.zeros(0)]),
+        np.stack([a["effnet"] for a in arrays] or [np.zeros(0)]),
+        labels,
+    )
     log.info("genre model learned: %s", ", ".join(gm.learned()) or "nothing yet (label more tracks)")
     for kind in kinds:
         recs, arrays = data[kind]

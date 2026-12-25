@@ -1,6 +1,8 @@
+import contextlib
+
 import pytest
 
-from sctag.cli import parser
+from sctag.cli import parser, since
 
 
 def test_commands_parse():
@@ -14,3 +16,9 @@ def test_commands_parse():
         p.parse_args(["analyze", "playlists"])
     with pytest.raises(SystemExit):
         p.parse_args(["fetch", "someone", "--since", "27/10/2016"])
+
+
+def test_since_is_always_saved_as_yyyy_mm_dd():
+    assert since("2016-10-27") == "2016-10-27"
+    with contextlib.suppress(ValueError):  # refused before Python 3.11
+        assert since("20161027") == "2016-10-27"

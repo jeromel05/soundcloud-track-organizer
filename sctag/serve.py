@@ -14,7 +14,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from .config import KINDS, LABELS, LIKES, report_path, settings
+from .config import KINDS, LABELS, LIKES, report_path, settings, write_text
 from .search import Index, best
 
 log = logging.getLogger(__name__)
@@ -23,10 +23,13 @@ REBUILD_EVERY_S = 180  # during a refresh, finished likes show up with their tag
 
 
 class State:
-    """Models and search indexes, loaded on first use; labels.json writes are serialized."""
+    """Models and search indexes, loaded on first use. Separate locks, so a rebuild (~1 min) or loading the models
+    doesn't hold up saving labels."""
 
     def __init__(self):
-        self.lock = threading.Lock()
+        self.lock = threading.Lock()  # models, indexes and the refresh job
+        self.edits = threading.Lock()  # labels.json, genres.json and playlists.json
+        self.building = threading.Lock()  # one rebuild at a time
         self._enc, self._index = None, {}
         self.job = {"state": "idle"}  # the refresh job, polled by the page
 
@@ -50,12 +53,18 @@ class State:
     def search(self, kind, mode, q, n=36):
         """[(track id, score)] best matching a text query."""
         enc, ix = self.encoders(), self.index(kind)
-        scores = ix.cover_scores(enc.clip_text([q])[0]) if mode == "cover" else ix.audio_scores(enc.clap_text([q])[0])
+        if ix is None:  # nothing analyzed yet
+            return []
+        if mode == "cover":
+            scores = ix.cover_scores(enc.clip_text([q])[0])
+            n = min(n, int(ix.has_cover.sum()))
+        else:
+            scores = ix.audio_scores(enc.clap_text([q])[0])
         return [(ix.ids[j], s) for j, s in best(scores, n)]
 
     def save_label(self, body):
         """Merge {id, genres?, energy?} into labels.json; a null value removes that label."""
-        with self.lock:
+        with self.edits:
             labels = read_labels()
             key = str(body["id"])
             entry = {**labels.get(key, {}), **{k: body[k] for k in ("genres", "energy") if k in body}}
@@ -68,7 +77,7 @@ class State:
                 labels[key] = entry
             else:
                 labels.pop(key, None)
-            LABELS.write_text(json.dumps(labels, indent=1, ensure_ascii=False))
+            write_text(LABELS, json.dumps(labels, indent=1, ensure_ascii=False))
             return labels
 
     def genres(self):
@@ -81,7 +90,7 @@ class State:
         """{action: save | delete | reset, name, words?, new_name?}; labels.json writes go through the lock too."""
         from . import genres
 
-        with self.lock:
+        with self.edits:
             action, name = body.get("action"), body.get("name")
             if action == "save":
                 result = genres.save(name, body.get("words"), body.get("new_name"))
@@ -97,8 +106,9 @@ class State:
         from .report import build
 
         enc = self.encoders()
-        with self.lock:
+        with self.building:
             build(kinds, enc=enc)
+        with self.lock:
             self._index.clear()  # pick up newly analyzed likes
 
     @property
@@ -119,7 +129,12 @@ class State:
 
     def _refresh(self, username):
         from .analyze import analyze
+        from .models import download
         from .soundcloud import save_likes
+
+        def models():
+            download()  # the first time, if `sctag run` never did
+            return self.encoders(audio=True)
 
         job = self.job
         try:
@@ -141,7 +156,7 @@ class State:
             for kind in KINDS:
                 last = {"at": time.time()}
                 job.update(step=kind, done=0, total=0)
-                failed = analyze(kind, load_models=lambda: self.encoders(audio=True), progress=progress)
+                failed = analyze(kind, load_models=models, progress=progress)
                 job["failed"] += sum(t["id"] in new for t, _ in failed)  # not the old ones retried every time
                 rebuild(kind)  # this kind's page gets its tags without waiting for the next kind
             job["state"] = "done"
@@ -171,14 +186,31 @@ def make_handler(state):
         def json(self, obj):
             self.send(200, json.dumps(obj, ensure_ascii=False).encode(), "application/json")
 
+        def local(self):
+            """Only answer to this machine's own names: another site's name pointed at 127.0.0.1 (DNS rebinding)
+            would get around the browser's same-origin rules."""
+            if urlparse(f"//{self.headers.get('Host', '')}").hostname in ("127.0.0.1", "localhost", "::1"):
+                return True
+            self.send(403, b"open this page as http://127.0.0.1 or http://localhost", "text/plain")
+            return False
+
         def do_GET(self):
+            if not self.local():
+                return
             u = urlparse(self.path)
             if u.path == "/":
                 self.send_response(302)
                 self.send_header("Location", f"/{report_path('tracks').name}")
                 self.end_headers()
-            elif u.path in PAGES and report_path(PAGES[u.path]).exists():
-                self.send(200, report_path(PAGES[u.path]).read_bytes(), "text/html; charset=utf-8")
+            elif u.path in PAGES:
+                kind = PAGES[u.path]
+                if report_path(kind).exists():
+                    page = report_path(kind).read_bytes()
+                else:  # nothing analyzed yet: a page to start from, with the refresh button
+                    from .report import empty_page
+
+                    page = empty_page(kind).encode()
+                self.send(200, page, "text/html; charset=utf-8")
             elif u.path == "/api/labels":
                 self.json(read_labels())
             elif u.path == "/api/genres":
@@ -192,20 +224,31 @@ def make_handler(state):
                     return self.send(400, b"kind required", "text/plain")
                 from .analyze import waiting
 
-                self.json(waiting(kind))
+                self.json(waiting(kind) if LIKES.exists() else [])
             elif u.path == "/api/search":
                 q = {k: v[0] for k, v in parse_qs(u.query).items()}
                 if q.get("kind") not in KINDS or not q.get("q"):
                     return self.send(400, b"kind and q required", "text/plain")
-                self.json(state.search(q["kind"], q.get("mode", "vibe"), q["q"]))
+                try:
+                    self.json(state.search(q["kind"], q.get("mode", "vibe"), q["q"]))
+                except (Exception, SystemExit) as e:
+                    log.exception("search failed")
+                    self.send(500, repr(e).encode(), "text/plain; charset=utf-8")
             else:
                 self.send(404, b"not found", "text/plain")
 
         def do_POST(self):
+            if not self.local():
+                return
             # only this page can write: other sites can't send a JSON POST to localhost without a CORS preflight
             if self.headers.get("Content-Type") != "application/json":
                 return self.send(415, b"json only", "text/plain")
-            body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+            try:
+                body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+            except ValueError:
+                body = None
+            if not isinstance(body, dict):
+                return self.send(400, b"a JSON object is needed", "text/plain")
             if self.path == "/api/labels" and "id" in body:
                 self.json(state.save_label(body))
             elif self.path == "/api/refresh":

@@ -1,8 +1,11 @@
+import http.client
 import json
 import threading
 import time
 
-from sctag import serve
+import pytest
+
+from sctag import report, serve
 
 
 def test_save_label_merges_and_removes(tmp_path, monkeypatch):
@@ -88,3 +91,74 @@ def test_settings_round_trip(tmp_path, monkeypatch):
     config.save_settings(username="someone")
     config.save_settings(liked_since="2016-10-27")
     assert config.settings() == {"username": "someone", "liked_since": "2016-10-27"}
+
+
+@pytest.fixture
+def server(library, monkeypatch):
+    """A running server on the temp data folder of `library`; call it to send a request: (status, body)."""
+    monkeypatch.setattr(serve, "LABELS", library.data / "labels.json")
+    monkeypatch.setattr(serve, "LIKES", library.data / "likes.json")
+    monkeypatch.setattr(report, "LIKES", library.data / "likes.json")
+    state = serve.State()
+    httpd = serve.ThreadingHTTPServer(("127.0.0.1", 0), serve.make_handler(state))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+
+    def request(method, path, body=None, **headers):
+        conn = http.client.HTTPConnection("127.0.0.1", httpd.server_port, timeout=5)
+        conn.request(method, path, body, {"Content-Type": "application/json", **headers})
+        r = conn.getresponse()
+        return r.status, r.read().decode()
+
+    request.state = state
+    yield request
+    httpd.shutdown()
+    httpd.server_close()
+
+
+def test_only_answers_to_local_names(server):
+    assert server("GET", "/api/labels")[0] == 200
+    assert server("GET", "/api/labels", Host="localhost:8765")[0] == 200
+    assert server("GET", "/api/labels", Host="evil.example")[0] == 403
+    assert server("POST", "/api/labels", '{"id": 1, "genres": ["x"]}', Host="evil.example")[0] == 403
+    assert serve.read_labels() == {}
+
+
+@pytest.mark.parametrize("body", ["{bad", "[1]", '"text"'])
+def test_bad_requests_get_an_answer(server, body):
+    assert server("POST", "/api/labels", body)[0] == 400
+
+
+def test_a_page_to_start_from_before_any_report(server, library):
+    status, html = server("GET", "/report_tracks.html")
+    assert status == 200 and '"tracks": []' in html
+    assert server("GET", "/api/pending?kind=tracks") == (200, "[]")
+    library.build()
+    assert "track 4" in server("GET", "/report_tracks.html")[1]
+
+
+def test_labels_are_saved_during_a_rebuild(server, monkeypatch):
+    building, finish = threading.Event(), threading.Event()
+    monkeypatch.setattr(report, "build", lambda kinds, enc: building.set() or finish.wait(5))
+    monkeypatch.setattr(server.state, "encoders", lambda: None)
+    rebuild = threading.Thread(target=server.state.rebuild)
+    rebuild.start()
+    assert building.wait(2)
+    try:
+        assert server("POST", "/api/labels", '{"id": 1, "genres": ["funk"]}')[0] == 200
+        assert rebuild.is_alive()
+    finally:
+        finish.set()
+        rebuild.join()
+
+
+def test_search_errors_and_empty_libraries(server, library, monkeypatch):
+    (library.data / "likes.json").write_text("[]")
+    monkeypatch.setattr(server.state, "encoders", lambda: None)
+    assert server("GET", "/api/search?kind=tracks&q=x") == (200, "[]")
+
+    def boom():
+        raise RuntimeError("no model")
+
+    monkeypatch.setattr(server.state, "encoders", boom)
+    status, text = server("GET", "/api/search?kind=tracks&q=x")
+    assert status == 500 and "no model" in text

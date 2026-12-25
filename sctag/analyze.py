@@ -8,7 +8,6 @@ Results go to data/analysis/<kind>/<id>.json (tags) and .npz (embeddings). Resum
 """
 
 import functools
-import itertools
 import json
 import logging
 import sys
@@ -33,10 +32,13 @@ from .config import (
     SR,
     TRACK_WINDOWS,
     WIN_S,
+    replacing,
+    write_text,
 )
 from .models import BINARY_HEADS, HEADS, REGRESSION_HEADS
 
 log = logging.getLogger(__name__)
+MAX_WINDOWS_AHEAD = 100  # decoded windows kept in memory while they wait for the models: ~5 MB each
 
 
 def load_likes():
@@ -53,12 +55,23 @@ def kind_of(track, overrides):
     return overrides.get(str(track["id"])) or ("sets" if track["duration_s"] >= SET_MIN_S else "tracks")
 
 
+def is_drm(error):
+    """DRM-protected tracks can never be streamed: no point in trying again."""
+    return "DRM" in error
+
+
+def earlier_failure(track, out):
+    """None, "drm" or "failed"."""
+    f = out / f"{track['id']}.error"
+    return ("drm" if is_drm(f.read_text()) else "failed") if f.exists() else None
+
+
 def waiting(kind):
-    """Likes of this kind that have no analysis yet, with `pending`: "failed" (an earlier attempt failed,
-    e.g. DRM) or "queued". The page shows them as playable cards without tags."""
+    """Likes of this kind that have no analysis yet, with `pending`: "drm" (can't be analyzed), "failed" (the last
+    attempt failed) or "queued". The page shows them as playable cards without tags."""
     overrides, out = load_overrides(), ANALYSIS / kind
     return [
-        {**t, "pending": "failed" if (out / f"{t['id']}.error").exists() else "queued"}
+        {**t, "pending": earlier_failure(t, out) or "queued"}
         for t in load_likes()
         if kind_of(t, overrides) == kind and not (out / f"{t['id']}.json").exists()
     ]
@@ -89,15 +102,17 @@ def fetch(track, kind):
     return windows, cover
 
 
-def prefetch(pool, fn, items, ahead):
-    """Like pool.map, but only `ahead` jobs in flight: decoded audio is ~5 MB per window."""
-    it = iter(items)
-    pending = deque((t, pool.submit(fn, t)) for t in itertools.islice(it, ahead))
-    while pending:
-        t, fut = pending.popleft()
-        if (nxt := next(it, None)) is not None:
-            pending.append((nxt, pool.submit(fn, nxt)))
-        yield t, fut
+def prefetch(pool, fn, items, ahead, size=lambda item: 1, max_size=float("inf")):
+    """Like pool.map, but with only `ahead` jobs in flight, and `max_size` in total of their `size`."""
+    todo, pending, total = deque(items), deque(), 0
+    while todo or pending:
+        while todo and len(pending) < ahead and (not pending or total + size(todo[0]) <= max_size):
+            item = todo.popleft()
+            total += size(item)
+            pending.append((item, pool.submit(fn, item)))
+        item, fut = pending.popleft()
+        yield item, fut  # its result is in use until the next one is asked for
+        total -= size(item)
 
 
 def energy_summary(scores):
@@ -174,7 +189,15 @@ def _analyze_all(kind, todo, workers, load_models=None, progress=None):
         progress(kind, 0, len(todo))
     out, m, failed, t0 = ANALYSIS / kind, (load_models or audio_models)(), [], time.time()
     with ThreadPoolExecutor(workers) as pool:
-        for n, (t, fut) in enumerate(prefetch(pool, lambda t: fetch(t, kind), todo, ahead=workers * 2), 1):
+        jobs = prefetch(
+            pool,
+            lambda t: fetch(t, kind),
+            todo,
+            ahead=workers * 2,
+            size=lambda t: len(window_starts(t["duration_s"], kind)),
+            max_size=MAX_WINDOWS_AHEAD,
+        )
+        for n, (t, fut) in enumerate(jobs, 1):
             try:
                 audio, cover = fut.result()
                 if not audio:
@@ -182,8 +205,10 @@ def _analyze_all(kind, todo, workers, load_models=None, progress=None):
                 windows = [m.analyze_window(a, with_energy=kind == "sets") for _, a in audio]
                 cover_emb = m.clip_image(cover) if cover else None
                 rec, arrays = summarize(m.labels, t, kind, [s for s, _ in audio], windows, cover_emb)
-                np.savez(out / f"{t['id']}.npz", **arrays)
-                (out / f"{t['id']}.json").write_text(json.dumps(rec, ensure_ascii=False))
+                with replacing(out / f"{t['id']}.npz") as tmp, open(tmp, "wb") as f:
+                    np.savez(f, **arrays)
+                # last: a like counts as analyzed once its .json exists
+                write_text(out / f"{t['id']}.json", json.dumps(rec, ensure_ascii=False))
                 (out / f"{t['id']}.error").unlink(missing_ok=True)  # earlier failed attempt
                 status = f"{rec['bpm']:>5} bpm  {rec.get('energy', ''):9}  {rec['discogs_genres'][0][0]}"
             except Exception as e:
@@ -199,24 +224,29 @@ def _analyze_all(kind, todo, workers, load_models=None, progress=None):
 def analyze(kind, sample=None, workers=4, load_models=None, progress=None):
     """Analyze all likes of one kind that aren't analyzed yet; failures are retried once (except DRM).
 
+    Tracks already known to be DRM-protected are skipped (delete their .error file to try one again).
     Returns the failures as [(track, error message)]. `load_models()` returns AudioModels to reuse (only
     called when there is something to analyze);
     `progress(kind, n, total)` is called after each like.
     """
     overrides = load_overrides()
     likes = [t for t in load_likes() if kind_of(t, overrides) == kind]
-    if sample:
+    if sample and sample < len(likes):
         likes = [likes[int(i)] for i in np.linspace(0, len(likes) - 1, sample)]
     out = ANALYSIS / kind
     out.mkdir(parents=True, exist_ok=True)
-    todo = [t for t in likes if not (out / f"{t['id']}.json").exists()]
-    log.info("%s: %d already analyzed, %d to go", kind, len(likes) - len(todo), len(todo))
+    waiting = [t for t in likes if not (out / f"{t['id']}.json").exists()]
+    todo = [t for t in waiting if earlier_failure(t, out) != "drm"]
+    n_drm = len(waiting) - len(todo)
+    log.info("%s: %d already analyzed, %d to go", kind, len(likes) - len(waiting), len(todo))
+    if n_drm:
+        log.info("%s: skipping %d DRM-protected ones", kind, n_drm)
     if not todo:
         return []
     failed = _analyze_all(kind, todo, workers, load_models, progress)
-    if retry := [t for t, err in failed if "DRM" not in err]:  # DRM-protected tracks can never be streamed
+    if retry := [t for t, err in failed if not is_drm(err)]:
         log.info("retrying %d failures", len(retry))
-        failed = [f for f in failed if "DRM" in f[1]] + _analyze_all(kind, retry, workers, load_models, progress)
-    n_drm = sum("DRM" in err for _, err in failed)
+        failed = [f for f in failed if is_drm(f[1])] + _analyze_all(kind, retry, workers, load_models, progress)
+    n_drm = sum(is_drm(err) for _, err in failed)
     log.info("%s: %d analyzed, %d failed (%d DRM-protected)", kind, len(todo) - len(failed), len(failed), n_drm)
     return failed

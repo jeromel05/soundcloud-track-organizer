@@ -1,5 +1,7 @@
 import json
 
+import pytest
+
 from sctag import playlists as pl
 
 
@@ -69,3 +71,15 @@ def test_library_is_likes_only(tmp_path, monkeypatch):
     monkeypatch.setattr(pl, "load_labels", dict)
     monkeypatch.setattr(pl, "load_overrides", dict)
     assert [like["id"] for like in pl.load_library()["tracks"]] == [1, 3]
+
+
+def test_a_pick_without_kind_is_explained():
+    pl.PLAYLISTS.write_text(json.dumps([{"make": True, "title": "x", "genre": "techno"}]))
+    with pytest.raises(SystemExit, match="needs a title, a kind"):
+        pl.load_picks({"tracks": [], "sets": []})
+
+
+def test_a_library_without_sets_is_enough(library, monkeypatch):
+    library.build()
+    monkeypatch.setattr(pl, "load_labels", dict)
+    assert {k: len(v) for k, v in pl.load_library().items()} == {"tracks": 4, "sets": 0}

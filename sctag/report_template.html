@@ -208,6 +208,7 @@ td:last-child { text-align: right; font-variant-numeric: tabular-nums; color: va
     </div>
     <div class="status"><span id="count"></span><button id="fclear" class="btn link" hidden>Clear filters</button></div>
     <div class="grid" id="grid"></div>
+    <div id="gridend"></div>
   </div>
   <div id="vibe" hidden>
     <p class="note"></p>
@@ -270,8 +271,9 @@ document.title = SETS ? "Sets · SoundCloud likes" : "Tracks · SoundCloud likes
 $(SETS ? "#k-sets" : "#k-tracks").classList.add("on");
 const subExtra = [];  // "likes fetched …", "since …"
 function setSub() {
-  const w = T.filter(t => t.pending).length;
-  $("#sub").textContent = [`${T.length - w} ${SETS ? "sets" : "tracks"}`, ...(w ? [`${w} waiting for analysis`] : []),
+  const w = T.filter(t => t.pending && t.pending !== "drm").length, drm = T.filter(t => t.pending === "drm").length;
+  $("#sub").textContent = [`${T.length - w - drm} ${SETS ? "sets" : "tracks"}`, ...(w ? [`${w} waiting for analysis`] : []),
+    ...(drm ? [`${drm} copy-protected`] : []),
     ...(LIVE ? [] : ["run sctag serve for live search and labelling"]),
     ...subExtra].join(" · ");
 }
@@ -301,8 +303,8 @@ const releaseSort = () => $("#sort").value.includes("releases");
 const dateText = t => `<span title="${esc(allDates(t).join(" · "))}">${
   releaseSort() ? `released ${day(released(t))}` : added(t).map((x, i) => i ? day(x) : x).join(" ")}</span>`;
 let busy = false;  // a refresh is running
-// during a refresh every waiting track gets (re)tried; "failed" = the last attempt failed (DRM, geo-blocked, network…)
-const pendText = t => busy ? "◌ analyzing…" : t.pending === "failed" ? "couldn’t be analyzed" : "◌ not analyzed yet";
+// during a refresh every waiting track gets (re)tried; "failed" = the last attempt failed (geo-blocked, network…)
+const pendText = t => t.pending === "drm" ? "copy-protected: can’t be analyzed" : busy ? "◌ analyzing…" : t.pending === "failed" ? "couldn’t be analyzed" : "◌ not analyzed yet";
 function card(t) {
   if (t.pending) return `<div class="card wait" data-i="${t.idx}"><img loading="lazy" src="${esc(art(t))}" alt="">
     <div class="b"><div class="t">${esc(t.title)}</div><div class="a">${esc(t.artist)}${sourceTags(t)}</div>
@@ -371,18 +373,31 @@ for (const [id, key] of [["#fm", "m"], ["#fg", "g"], ["#fe", "e"], ["#fs", "s"]]
   const n = e.target.closest(".chip")?.dataset.n; if (n == null) return;
   sel[key].has(n) ? sel[key].delete(n) : sel[key].add(n);
   if (key === "s") savePrefs();
-  renderChips(); render();
+  renderChips(); render(true);
 };
 $("#erow").hidden = !SETS;
 if (!T.some(t => t.posted || t.reposted)) $("#srow").title = "press Refresh likes to fetch your posts and reposts";
 const norm = s => (s || "").toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "");
 const textOf = t => norm([t.title, t.artist, t.sc_genre, t.sc_tags].join(" "));
 T.forEach(t => t._text = textOf(t));
-function render() {
-  const lo = +$("#bmin").value, hi = +$("#bmax").value, words = norm($("#q").value).split(/\s+/).filter(Boolean);
-  $("#bl").textContent = `${lo}–${hi}`;
+const BATCH = 120;  // cards drawn at first, and each time you scroll to the end of them
+let found = [], drawn = 0;
+function drawMore() {
+  if (drawn >= found.length) return;
+  $("#grid").insertAdjacentHTML("beforeend", found.slice(drawn, drawn + BATCH).map(card).join(""));
+  drawn = Math.min(drawn + BATCH, found.length);
+  watchEnd();
+}
+const more = new IntersectionObserver(e => e.some(x => x.isIntersecting) && drawMore(), { rootMargin: "1000px" });
+// observing it anew reports it even if it was in view all along: a tall screen needs more than one batch
+function watchEnd() { more.unobserve($("#gridend")); more.observe($("#gridend")); }
+function render(top = false) {  // top: another search, sort or filter, so start again from the first cards
+  // the ends of the BPM range are open: "200" includes everything faster
+  const [min, max] = [+$("#bmin").value, +$("#bmax").value], words = norm($("#q").value).split(/\s+/).filter(Boolean);
+  $("#bl").textContent = `${min}–${max}${max < +$("#bmax").max ? "" : "+"}`;
+  const lo = min > +$("#bmin").min ? min : 0, hi = max < +$("#bmax").max ? max : Infinity;
   // tracks still waiting for analysis have no moods, genres, energy or BPM: hidden as soon as one of those is used
-  const tagged = sel.m.size || sel.g.size || sel.e.size || lo > +$("#bmin").min || hi < +$("#bmax").max;
+  const tagged = sel.m.size || sel.g.size || sel.e.size || bpmOn();
   const ok = t => words.every(w => t._text.includes(w)) && (sel.s.size === 0 || sourcesOf(t).some(n => sel.s.has(n)))
     && (t.pending ? !tagged : analyzedOk(t));
   const analyzedOk = t => [...sel.m].every(m => t.clap_moods.some(x => x[0] === m))
@@ -394,10 +409,13 @@ function render() {
   $("#count").textContent = list.length === T.length ? "" : `${list.length} of ${T.length} ${SETS ? "sets" : "tracks"}`;
   $("#fclear").hidden = !n;
   $("#ftoggle").innerHTML = `Filters${n ? `<b>${n}</b>` : ""}`;
-  $("#grid").innerHTML = list.map(card).join("") || '<p class="sub">Nothing matches.</p>';
+  found = list;
+  drawn = Math.min(top ? BATCH : Math.max(drawn, BATCH), list.length);
+  $("#grid").innerHTML = list.slice(0, drawn).map(card).join("") || '<p class="sub">Nothing matches.</p>';
+  watchEnd();
 }
-$("#bmin").oninput = $("#bmax").oninput = $("#q").oninput = render;
-$("#sort").onchange = () => { savePrefs(); render(); };
+$("#bmin").oninput = $("#bmax").oninput = $("#q").oninput = () => render(true);
+$("#sort").onchange = () => { savePrefs(); render(true); };
 // the filter panel folds away; open by default on a wide screen, remembered per page
 const FOLD = `sctag-filters-${D.kind}`;
 let foldPref = null;
@@ -410,7 +428,7 @@ $("#ftoggle").onclick = () => {
 $("#fclear").onclick = () => {
   Object.values(sel).forEach(x => x.clear());
   $("#bmin").value = $("#bmin").min; $("#bmax").value = $("#bmax").max;
-  savePrefs(); renderChips(); render();
+  savePrefs(); renderChips(); render(true);
 };
 
 // ---- vibe / cover search: examples baked in at build time, plus a live box when served
@@ -430,7 +448,9 @@ for (const mode of ["vibe", "cover"]) {
     const q = form.q.value.trim(); if (!q) return;
     const out = box.querySelector(".results");
     out.innerHTML = '<p class="sub">Searching… (the first search loads the models, ~20 s)</p>';
-    const hits = await (await fetch(`/api/search?kind=${D.kind}&mode=${mode}&q=${encodeURIComponent(q)}`)).json();
+    const res = await fetch(`/api/search?kind=${D.kind}&mode=${mode}&q=${encodeURIComponent(q)}`);
+    if (!res.ok) { out.innerHTML = `<p class="sub">The search failed: ${esc(await res.text())}</p>`; return; }
+    const hits = await res.json();
     out.innerHTML = hits.map(([id]) => byId.get(id)).filter(Boolean).map(card).join("");
     box.querySelector(".examples").hidden = true;
   };
@@ -443,15 +463,41 @@ $("#todonote").innerHTML = SETS
   ? "Sets whose energy is the least clear-cut. Open one, skim the timeline, and click the energy that fits (✓ if the guess is right). Your answers override the guess and show where to move the energy cutoffs."
   : `Untagged tracks your genre model is least sure about. Open one, listen, click the genres that fit (✓ if the guess is right, or type your own tag), then <b>Next</b>. Press <b>Retrain</b> after a batch: genres need ${D.min_positives} labelled tracks to be learned. Learned so far: ${D.learned.map(esc).join(", ")}.`;
 function renderTodo() { $("#todogrid").innerHTML = queue().slice(0, 60).map(card).join("") || '<p class="sub">Nothing left to label.</p>'; }
-async function save(t, body) {
-  const labels = await (await fetch("/api/labels", { method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ id: t.id, ...body }) })).json();
-  applyLabels(labels);
+// a click shows right away; saves are sent one by one, in the order you clicked
+let saving = Promise.resolve(), unsaved = 0, saveError = null;
+function save(t, body) {
+  if ("genres" in body) t.my_genres = body.genres;
+  if ("energy" in body) t.my_energy = body.energy;
+  listOwnTags();
   open(t.idx, false); renderChips(); render(); renderTodo();
+  unsaved++;
+  saving = saving.then(() => send({ id: t.id, ...body }));
 }
+async function send(body) {
+  let labels = null;
+  try {
+    const res = await fetch("/api/labels", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    labels = await res.json();
+  } catch (e) { saveError = e; }
+  if (--unsaved) return;  // the page is ahead of this answer: wait for the last one
+  if (!saveError) return applyLabels(labels);
+  const error = saveError; saveError = null;
+  alert(`Some labels could not be saved (${error.message}). Is sctag serve still running?`);
+  try { labels ??= await (await fetch("/api/labels")).json(); } catch { return; }
+  if (unsaved) return;  // you clicked again meanwhile
+  applyLabels(labels); renderChips(); render(); renderTodo();  // back to what is really saved
+  if ($("#drawer").classList.contains("open")) open(+$("#drawer").dataset.i, false);
+}
+async function reload() {  // leaving the page would drop the saves still waiting
+  while (unsaved) await saving;
+  location.reload();
+}
+addEventListener("beforeunload", e => { if (unsaved) e.preventDefault(); });
+const listOwnTags = () => T.forEach(t => (t.my_genres || []).forEach(g => D.genres.includes(g) || D.genres.push(g)));
 function applyLabels(labels) {
   T.forEach(t => { const l = labels[t.id] || {}; t.my_genres = l.genres ?? null; t.my_energy = l.energy ?? null; });
-  T.forEach(t => (t.my_genres || []).forEach(g => D.genres.includes(g) || D.genres.push(g)));
+  listOwnTags();
   const n = Object.keys(labels).length;
   $("#retrain").hidden = !n;
   $("#retrain").textContent = `Retrain (${n} label${n === 1 ? "" : "s"})`;
@@ -488,15 +534,16 @@ $("#drawer").addEventListener("keydown", e => {
 });
 async function rebuildPages(b, busyText) {
   b.disabled = true; b.textContent = busyText;
+  while (unsaved) await saving;  // train on all your labels
   const res = await fetch("/api/rebuild", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
   const r = res.ok ? await res.json() : { ok: false, log: await res.text() };
-  if (r.ok) location.reload(); else { b.disabled = false; b.textContent = "Rebuild failed (see console)"; console.log(r.log); }
+  if (r.ok) reload(); else { b.disabled = false; b.textContent = "Rebuild failed (see console)"; console.log(r.log); }
 }
 $("#retrain").onclick = () => rebuildPages($("#retrain"), "Retraining… (~1 min)");
 
 // ---- genres (served only): add, rename / merge, delete, and the words that tag them from titles / tags
 let G = [];
-const parseWords = v => (v.match(/\/(?:\\.|[^/])+\/|[^,]+/g) || []).map(w => w.trim()).filter(Boolean);
+const parseWords = v => (v.match(/\s*\/(?:\\.|[^/])+\/\s*(?=,|$)|[^,]+/g) || []).map(w => w.trim()).filter(Boolean);
 const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
 async function loadGenres() {
   const r = await (await fetch("/api/genres")).json();
@@ -585,7 +632,7 @@ const noteFor = j => j.new ? `refreshed just now: ${j.new} new${j.failed ? `, ${
   : "refreshed just now: up to date";
 function reloadWithNote(j) {
   try { sessionStorage.setItem("sctag-note", noteFor(j)); } catch {}
-  location.reload();
+  reload();
 }
 async function poll() {
   const j = await (await fetch("/api/refresh")).json();
@@ -606,7 +653,7 @@ async function poll() {
 $("#refresh").onclick = async () => {
   if (tagsReady) {
     try { sessionStorage.setItem("sctag-note", $("#refresh").dataset.note); } catch {}
-    return location.reload();
+    return reload();
   }
   let { username } = await (await fetch("/api/refresh")).json();
   if (!username) {
@@ -636,7 +683,8 @@ function open(i, play = true) {
     <div style="margin-top:6px"><a href="${esc(t.url)}" target="_blank">Open on SoundCloud ↗</a></div></div></div>`;
   if (t.pending) {
     d.innerHTML = `${head}<p class="facts">${length(t)} · SoundCloud genre: <b>${esc(t.sc_genre || "—")}</b></p>
-      <p class="pend">${t.pending === "failed" && !busy ? "The last attempt to analyze this track failed (often DRM or geo-blocking), so it has no tags yet."
+      <p class="pend">${t.pending === "drm" ? "This track is copy-protected (DRM), so its audio can’t be analyzed. It has no tags here."
+        : t.pending === "failed" && !busy ? "The last attempt to analyze this track failed (often geo-blocking or the network), so it has no tags yet."
         : "Tags appear once this track is analyzed."}</p>`;
   } else d.innerHTML = `${head}
     <p class="facts">${length(t)} ·
