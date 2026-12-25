@@ -1,0 +1,26 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.10", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      # the tests need no models, so not the big packages (torch, transformers, essentia)
+      - run: pip install numpy pillow "scikit-learn<1.14" yt-dlp pytest ruff
+      - run: ruff check .
+      - run: ruff format --check .
+      - run: python -m pytest

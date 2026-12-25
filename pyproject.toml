@@ -14,7 +14,7 @@ dependencies = [
     "essentia-tensorflow==2.1b6.dev1389",  # pre-release pin: a build known to work, Apple Silicon included
     "numpy",
     "pillow",
-    "scikit-learn",
+    "scikit-learn<1.14",  # 1.14 removes LogisticRegression(C=...), used in classify.py
     "torch>=2.4",
     "transformers>=4.45",
     "yt-dlp",
