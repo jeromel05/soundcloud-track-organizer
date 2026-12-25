@@ -3,8 +3,10 @@
 Everything lives under one folder: $SCTAG_HOME if set, else the current directory (run `sctag` from the repo).
 """
 
+import contextlib
 import json
 import os
+import threading
 from pathlib import Path
 
 HOME = Path(os.environ.get("SCTAG_HOME") or Path.cwd()).resolve()
@@ -23,13 +25,31 @@ PLAYLISTS_SCRIPT = DATA / "playlists_browser.js"  # makes them: paste it in the 
 SETTINGS = DATA / "settings.json"
 
 
+@contextlib.contextmanager
+def replacing(path):
+    """A temporary path to write to, moved onto `path` once it's complete: an interrupted write (ctrl-c, full disk,
+    lost connection) leaves the old file as it was, and readers never see half a file."""
+    path = Path(os.path.realpath(path))  # a symlinked file stays a symlink
+    tmp = path.with_name(f".{path.name}.{os.getpid()}-{threading.get_ident()}.tmp")
+    try:
+        yield tmp
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def write_text(path, text):
+    with replacing(path) as tmp:
+        tmp.write_text(text)
+
+
 def settings():
     return json.loads(SETTINGS.read_text()) if SETTINGS.exists() else {}
 
 
 def save_settings(**changes):
     DATA.mkdir(exist_ok=True)
-    SETTINGS.write_text(json.dumps({**settings(), **changes}, indent=1, ensure_ascii=False))
+    write_text(SETTINGS, json.dumps({**settings(), **changes}, indent=1, ensure_ascii=False))
 
 
 def report_path(kind):

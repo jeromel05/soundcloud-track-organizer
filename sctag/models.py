@@ -11,7 +11,7 @@ import urllib.request
 
 import numpy as np
 
-from .config import CALM_PROMPTS, ENERGETIC_PROMPTS, MODELS, SR
+from .config import CALM_PROMPTS, ENERGETIC_PROMPTS, MODELS, SR, replacing
 
 log = logging.getLogger(__name__)
 
@@ -62,7 +62,8 @@ def download():
         for ext in ("pb", "json"):
             if not (dest := MODELS / f"{name}.{ext}").exists():
                 log.info("downloading %s", dest.name)
-                urllib.request.urlretrieve(f"{base}/{name}.{ext}", dest)
+                with replacing(dest) as tmp:
+                    urllib.request.urlretrieve(f"{base}/{name}.{ext}", tmp)
     log.info("Essentia models ready in %s", MODELS)
 
 

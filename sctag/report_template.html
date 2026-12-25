@@ -443,15 +443,41 @@ $("#todonote").innerHTML = SETS
   ? "Sets whose energy is the least clear-cut. Open one, skim the timeline, and click the energy that fits (✓ if the guess is right). Your answers override the guess and show where to move the energy cutoffs."
   : `Untagged tracks your genre model is least sure about. Open one, listen, click the genres that fit (✓ if the guess is right, or type your own tag), then <b>Next</b>. Press <b>Retrain</b> after a batch: genres need ${D.min_positives} labelled tracks to be learned. Learned so far: ${D.learned.map(esc).join(", ")}.`;
 function renderTodo() { $("#todogrid").innerHTML = queue().slice(0, 60).map(card).join("") || '<p class="sub">Nothing left to label.</p>'; }
-async function save(t, body) {
-  const labels = await (await fetch("/api/labels", { method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ id: t.id, ...body }) })).json();
-  applyLabels(labels);
+// a click shows right away; saves are sent one by one, in the order you clicked
+let saving = Promise.resolve(), unsaved = 0, saveError = null;
+function save(t, body) {
+  if ("genres" in body) t.my_genres = body.genres;
+  if ("energy" in body) t.my_energy = body.energy;
+  listOwnTags();
   open(t.idx, false); renderChips(); render(); renderTodo();
+  unsaved++;
+  saving = saving.then(() => send({ id: t.id, ...body }));
 }
+async function send(body) {
+  let labels = null;
+  try {
+    const res = await fetch("/api/labels", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    labels = await res.json();
+  } catch (e) { saveError = e; }
+  if (--unsaved) return;  // the page is ahead of this answer: wait for the last one
+  if (!saveError) return applyLabels(labels);
+  const error = saveError; saveError = null;
+  alert(`Some labels could not be saved (${error.message}). Is sctag serve still running?`);
+  try { labels ??= await (await fetch("/api/labels")).json(); } catch { return; }
+  if (unsaved) return;  // you clicked again meanwhile
+  applyLabels(labels); renderChips(); render(); renderTodo();  // back to what is really saved
+  if ($("#drawer").classList.contains("open")) open(+$("#drawer").dataset.i, false);
+}
+async function reload() {  // leaving the page would drop the saves still waiting
+  while (unsaved) await saving;
+  location.reload();
+}
+addEventListener("beforeunload", e => { if (unsaved) e.preventDefault(); });
+const listOwnTags = () => T.forEach(t => (t.my_genres || []).forEach(g => D.genres.includes(g) || D.genres.push(g)));
 function applyLabels(labels) {
   T.forEach(t => { const l = labels[t.id] || {}; t.my_genres = l.genres ?? null; t.my_energy = l.energy ?? null; });
-  T.forEach(t => (t.my_genres || []).forEach(g => D.genres.includes(g) || D.genres.push(g)));
+  listOwnTags();
   const n = Object.keys(labels).length;
   $("#retrain").hidden = !n;
   $("#retrain").textContent = `Retrain (${n} label${n === 1 ? "" : "s"})`;
@@ -488,9 +514,10 @@ $("#drawer").addEventListener("keydown", e => {
 });
 async function rebuildPages(b, busyText) {
   b.disabled = true; b.textContent = busyText;
+  while (unsaved) await saving;  // train on all your labels
   const res = await fetch("/api/rebuild", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
   const r = res.ok ? await res.json() : { ok: false, log: await res.text() };
-  if (r.ok) location.reload(); else { b.disabled = false; b.textContent = "Rebuild failed (see console)"; console.log(r.log); }
+  if (r.ok) reload(); else { b.disabled = false; b.textContent = "Rebuild failed (see console)"; console.log(r.log); }
 }
 $("#retrain").onclick = () => rebuildPages($("#retrain"), "Retraining… (~1 min)");
 
@@ -585,7 +612,7 @@ const noteFor = j => j.new ? `refreshed just now: ${j.new} new${j.failed ? `, ${
   : "refreshed just now: up to date";
 function reloadWithNote(j) {
   try { sessionStorage.setItem("sctag-note", noteFor(j)); } catch {}
-  location.reload();
+  reload();
 }
 async function poll() {
   const j = await (await fetch("/api/refresh")).json();
@@ -606,7 +633,7 @@ async function poll() {
 $("#refresh").onclick = async () => {
   if (tagsReady) {
     try { sessionStorage.setItem("sctag-note", $("#refresh").dataset.note); } catch {}
-    return location.reload();
+    return reload();
   }
   let { username } = await (await fetch("/api/refresh")).json();
   if (!username) {

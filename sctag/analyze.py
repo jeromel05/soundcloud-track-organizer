@@ -33,6 +33,8 @@ from .config import (
     SR,
     TRACK_WINDOWS,
     WIN_S,
+    replacing,
+    write_text,
 )
 from .models import BINARY_HEADS, HEADS, REGRESSION_HEADS
 
@@ -182,8 +184,10 @@ def _analyze_all(kind, todo, workers, load_models=None, progress=None):
                 windows = [m.analyze_window(a, with_energy=kind == "sets") for _, a in audio]
                 cover_emb = m.clip_image(cover) if cover else None
                 rec, arrays = summarize(m.labels, t, kind, [s for s, _ in audio], windows, cover_emb)
-                np.savez(out / f"{t['id']}.npz", **arrays)
-                (out / f"{t['id']}.json").write_text(json.dumps(rec, ensure_ascii=False))
+                with replacing(out / f"{t['id']}.npz") as tmp, open(tmp, "wb") as f:
+                    np.savez(f, **arrays)
+                # last: a like counts as analyzed once its .json exists
+                write_text(out / f"{t['id']}.json", json.dumps(rec, ensure_ascii=False))
                 (out / f"{t['id']}.error").unlink(missing_ok=True)  # earlier failed attempt
                 status = f"{rec['bpm']:>5} bpm  {rec.get('energy', ''):9}  {rec['discogs_genres'][0][0]}"
             except Exception as e:

@@ -19,8 +19,8 @@ import re
 from collections import Counter
 from types import SimpleNamespace
 
-from .config import GENRES, LABELS, PLAYLISTS
-from .text_tags import GENRE_PATTERNS, norm
+from .config import GENRES, LABELS, PLAYLISTS, write_text
+from .text_tags import GENRE_PATTERNS, UNSPACED, norm
 
 SPECIAL = ("rap edit",)  # built-in genres with no words: set by rules only
 RULES = {  # built-in genre -> the rule that also sets it (it follows the genre through renames and merges)
@@ -50,7 +50,17 @@ def word_regex(word):
     word = word.strip()
     if len(word) > 2 and word.startswith("/") and word.endswith("/"):
         return word[1:-1]
-    return r"(?<![a-z0-9])" + re.escape(norm(word)) + r"(?![a-z0-9])"
+    word = norm(word)
+    if not word:  # nothing left to match on (e.g. only emoji): match nothing, not everything
+        return r"(?!)"
+    return _edge(word[0], "(?<!{})") + re.escape(word) + _edge(word[-1], "(?!{})")
+
+
+def _edge(char, look):
+    """What can't be next to a word's first / last character, for it to be a whole word."""
+    if UNSPACED.match(char):  # no spaces between words in this script
+        return ""
+    return look.format("[a-z0-9]" if char.isascii() else r"[^\W_]")
 
 
 def compiled():
@@ -79,9 +89,13 @@ def check_words(words):
     words = [w.strip() for w in words if w and w.strip()]
     for w in words:
         try:
-            re.compile(word_regex(w))
+            rx = re.compile(word_regex(w))
         except re.error as e:
             raise ValueError(f"{w}: not a valid regular expression ({e})") from None
+        if rx.pattern == r"(?!)":
+            raise ValueError(f"{w}: a word needs letters or digits")
+        if rx.search(""):
+            raise ValueError(f"{w}: this would tag every like")
     return list(dict.fromkeys(words))  # no duplicates, order kept
 
 
@@ -90,7 +104,7 @@ def check_words(words):
 
 def _write(vocab):
     GENRES.parent.mkdir(exist_ok=True)
-    GENRES.write_text(json.dumps(vocab, indent=1, ensure_ascii=False))
+    write_text(GENRES, json.dumps(vocab, indent=1, ensure_ascii=False))
 
 
 def _read_json(path, default):
@@ -113,7 +127,7 @@ def _relabel(old, new):
             if not labels[key]:
                 del labels[key]
     if n_labels:
-        LABELS.write_text(json.dumps(labels, indent=1, ensure_ascii=False))
+        write_text(LABELS, json.dumps(labels, indent=1, ensure_ascii=False))
 
     entries, unpicked, n_playlists = _read_json(PLAYLISTS, []), [], 0
     kept = []

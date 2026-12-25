@@ -14,7 +14,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from .config import KINDS, LABELS, LIKES, report_path, settings
+from .config import KINDS, LABELS, LIKES, report_path, settings, write_text
 from .search import Index, best
 
 log = logging.getLogger(__name__)
@@ -68,7 +68,7 @@ class State:
                 labels[key] = entry
             else:
                 labels.pop(key, None)
-            LABELS.write_text(json.dumps(labels, indent=1, ensure_ascii=False))
+            write_text(LABELS, json.dumps(labels, indent=1, ensure_ascii=False))
             return labels
 
     def genres(self):

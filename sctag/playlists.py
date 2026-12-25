@@ -23,7 +23,7 @@ from pathlib import Path
 
 from .analyze import kind_of, load_likes, load_overrides
 from .classify import load_labels
-from .config import HOME, KINDS, PLAYLISTS, PLAYLISTS_SCRIPT, library_path
+from .config import HOME, KINDS, PLAYLISTS, PLAYLISTS_SCRIPT, library_path, write_text
 from .soundcloud import scrape_client_id
 from .text_tags import text_tags
 
@@ -136,7 +136,7 @@ def candidates(library):
 
 def save_picks(entries):
     lines = ",\n".join(" " + json.dumps(e, ensure_ascii=False) for e in entries)  # one per line: easy to edit
-    PLAYLISTS.write_text(f"[\n{lines}\n]\n")
+    write_text(PLAYLISTS, f"[\n{lines}\n]\n")
 
 
 def load_picks(library):

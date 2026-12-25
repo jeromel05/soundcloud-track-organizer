@@ -172,7 +172,7 @@ sctag/
   serve.py              local server: live search, labelling, retrain, refresh
   playlists.py          your picked tags -> private SoundCloud playlists
   playlists_browser.js  the script that makes them in your browser (the only part that writes)
-tests/                  pytest, no models or network needed (the browser script tests need Node.js)
+tests/                  pytest, no models or network needed (the playlist script and report page tests need Node.js)
 data/                   everything about your likes (not in git)
 models/                 Essentia models (not in git)
 ```

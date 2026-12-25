@@ -9,6 +9,17 @@ def test_norm_strips_accents_and_dollars():
     assert norm("  Funk MANDELÃO  A$AP ") == "funk mandelao asap"
 
 
+def test_norm_keeps_other_scripts():
+    assert norm("Русский ФОНК") == "русскии фонк"
+    assert norm("ジャージークラブ ♥") == "ジャージークラブ"
+    assert norm("Don’t “stop” – 音乐house") == "dont stop - 音乐 house"
+
+
+def test_latin_words_next_to_other_scripts():
+    assert tags(title="音乐house") == {"house": "title"}
+    assert tags(title="ジャージークラブ") == {"jersey club": "title"}
+
+
 def test_genre_from_title_genre_field_and_tags():
     assert tags(title="Rock Doido Mix") == {"rock doido": "title", "baile funk": "title"}
     assert tags(genre="Ambient") == {"ambient": "genre"}

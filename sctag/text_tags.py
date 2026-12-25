@@ -90,15 +90,26 @@ AMBIGUOUS_RAPPERS = {
 }
 
 
-_KANA = re.compile(r"[぀-ヿ]")
+# Scripts written without spaces between words: Thai to Burmese, Khmer, Japanese kana, Chinese characters
+_UNSPACED = "\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff\u3040-\u30ff\u31f0-\u31ff\u3400-\u4dbf\u4e00-\u9fff"
+UNSPACED = re.compile(f"[{_UNSPACED}]")
+_SCRIPT_CHANGE = re.compile(f"(?<=[a-z0-9])(?=[{_UNSPACED}])|(?<=[{_UNSPACED}])(?=[a-z0-9])")
+
+
+def _keep(c):
+    if c.isascii():
+        return True
+    if "\u0300" <= c <= "\u036f" or "\ufe00" <= c <= "\ufe0f":  # accents, emoji variation selectors
+        return False
+    return unicodedata.category(c)[0] in "LMN"  # letters, vowel signs, digits
 
 
 def norm(s):
-    """Lowercase, accents stripped (Japanese kept as is), "$" -> "s", no apostrophes or dots, single spaces."""
-    s = s or ""
-    if not _KANA.search(s):
-        s = unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode()
-    s = s.lower().replace("$", "s").replace("'", "").replace(".", "")
+    """Lowercase, accents stripped, "$" -> "s", no apostrophes, dots or symbols, single spaces. Letters of every script
+    are kept; Japanese, Chinese... are set apart from Latin text ("音楽house" -> "音楽 house") so whole words match."""
+    s = re.sub("[\u2010-\u2015]", "-", unicodedata.normalize("NFKD", s or "").lower())  # all kinds of dashes
+    s = unicodedata.normalize("NFC", "".join(c for c in s if _keep(c)))
+    s = _SCRIPT_CHANGE.sub(" ", s).replace("$", "s").replace("'", "").replace(".", "")
     return re.sub(r"\s+", " ", s).strip()
 
 
