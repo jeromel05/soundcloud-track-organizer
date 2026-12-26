@@ -3,7 +3,7 @@
 Tag, browse and search your SoundCloud likes by genre, mood, BPM, energy and cover art, using audio models
 that run on your own computer. Made for curating DJ sets out of a big pile of likes.
 
-- **Library**: filter by genre, mood and BPM, search by title or artist, play any track in the page.
+- **Library**: filter by genre, mood and BPM, search by title or artist, play any track in the page. Browse it as covers or as a list.
 - **Vibe search**: describe a sound ("glitchy angelic vocals over a heavy kick") and get the closest likes.
 - **Cover search**: describe artwork ("a pink blurry photo") and get the matching covers.
 - **Sets & podcasts** are handled separately: each one is labelled energetic / mixed / calm with a timeline, so

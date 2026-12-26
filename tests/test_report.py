@@ -133,7 +133,7 @@ def test_bpm_range_is_open_at_its_ends(library, tmp_path):
 @needs_node
 def test_library_is_drawn_in_batches(library, tmp_path):
     grow = "for (let i = 0; i < 296; i++) T.push({ ...T[0], idx: T.length }); "
-    cards = '($("#grid").innerHTML.match(/class="card"/g) || []).length'
+    cards = '($("#grid").innerHTML.match(/class="card[" ]/g) || []).length'
     setup = '$("#bmin").value = "40"; $("#bmax").value = "200"; '
     steps = [
         setup + grow + "render(true); ",
@@ -151,3 +151,22 @@ def test_genre_words_survive_the_edit_form(library, tmp_path):
     words = ["amapiano", "/log ?drum{1,2}s/", "ac/dc", "/a|b/"]
     r = click(library, tmp_path, [["eval", f"parseWords({json.dumps(', '.join(words))})"]])
     assert r["values"] == [words]
+
+
+@needs_node
+def test_covers_and_list_show_the_same_tracks(library, tmp_path):
+    shown = 'render(true); [...$("#grid").innerHTML.matchAll(/data-i="(\\d+)"/g)].map(m => +m[1])'
+    steps = [
+        ["eval", '$("#bmin").value = "40"; $("#bmax").value = "200"'],
+        ["eval", shown],
+        ["eval", f'view = "list"; {shown}'],
+    ]
+    _, covers, rows = click(library, tmp_path, steps)["values"]
+    assert covers == rows and len(covers) == 4
+
+
+@needs_node
+def test_retrain_counts_the_labels_it_has_not_learned(library, tmp_path):
+    text = "T.filter(t => trained.has(t.id) && trained.get(t.id) !== labelKey(t)).length"
+    steps = [["eval", text], ["open", 0], ["genre", "trap"], ["open", 1], ["genre", "drill"], ["wait"], ["eval", text]]
+    assert click(library, tmp_path, steps)["values"] == [0, 2]

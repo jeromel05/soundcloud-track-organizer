@@ -19,14 +19,14 @@ let waiting = 0, most = 0;
 function element() {
   const classes = new Set();
   return {
-    dataset: {}, style: {}, value: "", min: "40", max: "200", innerHTML: "", textContent: "", handlers: {},
+    dataset: {}, style: { setProperty() {} }, children: [], value: "", min: "40", max: "200", innerHTML: "", textContent: "", handlers: {},
     classList: { add: (c) => classes.add(c), remove: (c) => classes.delete(c), contains: (c) => classes.has(c),
       toggle: (c, on) => (on ? classes.add(c) : classes.delete(c)) },
     addEventListener(type, f) { this.handlers[type] = f; },
     querySelector: (s) => find(s),
     querySelectorAll: () => [],
     insertAdjacentHTML(where, html) { this.innerHTML += html; },
-    getAttribute: () => null,
+    getAttribute: () => null, setAttribute() {}, contains: () => false, focus() {},
   };
 }
 const find = (s) => (elements[s] ??= element());
@@ -49,15 +49,15 @@ async function fetch(url, opts = {}) {
 
 const store = { getItem: () => null, setItem() {}, removeItem() {} };
 const ctx = vm.createContext({
-  fetch, setTimeout, console, localStorage: store, sessionStorage: store,
-  document: { ...element(), querySelector: find, querySelectorAll: () => [] },
+  fetch, setTimeout, clearTimeout, console, localStorage: store, sessionStorage: store,
+  document: { ...element(), documentElement: element(), querySelector: find, querySelectorAll: () => [] },
   location: { protocol: "http:", reload: () => reloads.push(Object.keys(labels).length) },
   matchMedia: () => ({ matches: false }),
   addEventListener() {},
   IntersectionObserver: class { observe() {} unobserve() {} },
-  alert: (m) => alerts.push(m),
 });
 vm.runInContext(fs.readFileSync(process.argv[2], "utf8"), ctx);
+ctx.toast = (m) => alerts.push(m);
 
 (async () => {
   await sleep(20); // the page loads its labels
