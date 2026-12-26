@@ -170,3 +170,10 @@ def test_retrain_counts_the_labels_it_has_not_learned(library, tmp_path):
     text = "T.filter(t => trained.has(t.id) && trained.get(t.id) !== labelKey(t)).length"
     steps = [["eval", text], ["open", 0], ["genre", "trap"], ["open", 1], ["genre", "drill"], ["wait"], ["eval", text]]
     assert click(library, tmp_path, steps)["values"] == [0, 2]
+
+
+@needs_node
+def test_next_from_a_similar_track_continues_the_list(library, tmp_path):
+    step = "order = [T[0], T[1], T[2]]; at = 1; "  # T[3] was opened from "More like this", so it isn't in the list
+    steps = [["eval", f"{step} neighbour(T[3], {by}).idx"] for by in (1, -1)]
+    assert click(library, tmp_path, steps)["values"] == [2, 0]

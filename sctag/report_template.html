@@ -442,7 +442,7 @@ const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;
 const icon = n => `<svg aria-hidden="true"><use href="#i-${n}"/></svg>`;
 const short = g => g.split("---").pop();
 const plural = (n, w) => `${n.toLocaleString("en")} ${w}${n === 1 ? "" : "s"}`;
-const cap = s => s[0].toUpperCase() + s.slice(1);
+const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
 const clock = s => { s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = String(s % 60).padStart(2, "0");
   return h ? `${h}:${String(m).padStart(2, "0")}:${x}` : `${m}:${x}`; };
 const length = t => { const m = Math.round(t.duration_s / 60);
@@ -501,9 +501,10 @@ const flags = t => t.posted || t.reposted ? `<div class="flag">${t.posted ? '<sp
   t.reposted ? '<span title="You reposted this">Repost</span>' : ""}</div>` : "";
 // Dates. "Added" = when a track entered your library: your like, your repost, or the publish date of your own post.
 // Only the sources picked in the Source chips count, so with "reposts" on, a track sorts by when you reposted it.
+const DAY = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" });  // one for all: slow to make
 function day(d) {
   const x = new Date(`${(d || "").slice(0, 10)}T00:00`);
-  return isNaN(x) ? (d || "").slice(0, 10) : x.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+  return isNaN(x) ? (d || "").slice(0, 10) : DAY.format(x);
 }
 const SOURCE_OF = { liked: "likes", reposted: "reposts", posted: "posts" };
 const events = t => [["liked", t.liked !== false && t.liked_at], ["reposted", t.reposted && t.reposted_at],
@@ -724,7 +725,9 @@ function save(t, body) {
   if ("genres" in body) t.my_genres = body.genres;
   if ("energy" in body) t.my_energy = body.energy;
   listOwnTags();
+  const chip = document.activeElement?.closest?.("#drawer .chip")?.dataset.n;
   open(t.idx, false); renderChips(); render(); renderTodo();
+  if (chip) [...$("#drawer").querySelectorAll(".chip")].find(b => b.dataset.n === chip)?.focus({ preventScroll: true });
   unsaved++;
   saving = saving.then(() => send({ id: t.id, ...body }));
 }
@@ -819,7 +822,7 @@ async function rebuildPages(b, busyText) {
     error = r.log;
   } catch (e) { error = e.message; }
   b.disabled = false; b.classList.remove("busy"); say("Try again");
-  toast(`The rebuild failed: ${error}`);
+  toast(`The rebuild failed: ${String(error).slice(0, 300)}`);
 }
 $("#retrain").onclick = () => rebuildPages($("#retrain"), "Retraining…");
 
@@ -924,12 +927,12 @@ async function poll(started = false) {
   seenRebuilds ??= rebuilds;
   if (j.state === "running" && j.fetched && !merged) { merged = true; await mergeWaiting(); }
   if (rebuilds > seenRebuilds) {
-    // the report has tags for more likes: offer them, and reload by itself only at the end when nothing plays
+    // the report has tags for more likes: offer them, and reload by itself only at the end when nothing plays or is open
     seenRebuilds = rebuilds;
     tagsReady = true;
     $("#refresh").dataset.note = noteFor(j);
   }
-  if (tagsReady && j.state !== "running" && !now) return reloadWithNote(j);
+  if (tagsReady && j.state !== "running" && !now && !$("#drawer").classList.contains("open")) return reloadWithNote(j);
   showJob(j);
   if (j.state === "running") return setTimeout(poll, 2000, true);
   if (j.state === "failed" && started) toast(`The refresh failed: ${j.error}. The terminal has the details.`);
@@ -954,6 +957,7 @@ $("#refresh").onclick = async () => {
 
 // ---- details panel and player
 let order = [];  // what "previous" and "next" go through: the list you opened the track from
+let at = 0;  // where you are in it, also while a "More like this" track from outside of it is open
 let back = null;  // gets the keyboard focus back when the panel closes
 const meter = p => `<span class="meter"><i style="width:${Math.round(Math.min(1, p) * 100)}%"></i></span>`;
 function open(i, play = true) {
@@ -961,7 +965,7 @@ function open(i, play = true) {
   const rows = (list, f = x => x, top = 1) => list.map(([n, p]) => `<tr><td>${esc(f(n))}</td><td>${meter(p / top)}${p.toFixed(2)}</td></tr>`).join("");
   const style = x => x.replace("---", " › ");
   const same = d.dataset.i == i, keepScroll = same ? d.scrollTop : 0;
-  if (!same) orderLabels(t);
+  if (!same) { orderLabels(t); allLabels = false; }
   d.dataset.i = i;
   const fact = (value, name, tip = "") => `<div${tip && ` title="${tip}"`}><b>${value}</b>${name}</div>`;
   const facts = [
@@ -1013,7 +1017,8 @@ function open(i, play = true) {
 const markNow = () => document.querySelectorAll(".card").forEach(c => c.classList.toggle("now", T[+c.dataset.i] === now));
 function closeDrawer() {
   $("#drawer").classList.remove("open");
-  if (back?.isConnected) back.focus({ preventScroll: true });
+  if (back && !back.isConnected) back = document.querySelector(`main > div:not([hidden]) .card[data-i="${back.dataset.i}"]`);  // redrawn meanwhile
+  back?.focus({ preventScroll: true });
 }
 function closePlayer() {
   now = null;
@@ -1021,21 +1026,26 @@ function closePlayer() {
   document.documentElement.style.setProperty("--dock", "0px");
   markNow();
 }
-function step(by, from = T[+$("#drawer").dataset.i]) {
-  const next = order[order.indexOf(from) + by];
-  if (next) open(next.idx, !!now);
+function neighbour(t, by) {
+  const i = order.indexOf(t);
+  if (i >= 0) at = i;
+  return order[at + by];
+}
+function step(by) {
+  const next = neighbour(T[+$("#drawer").dataset.i], by);
+  if (next) { at += by; open(next.idx, !!now); }
 }
 $("#dock").onclick = e => {
   const b = e.target.closest("[data-dock]")?.dataset.dock; if (!b) return;
   if (b === "x") return closePlayer();
-  const next = order[order.indexOf(now) + +b];
-  if (next) open(next.idx);
+  const next = neighbour(now, +b);
+  if (next) { at += +b; open(next.idx); }
 };
 function openCard(c) {
   const t = T[+c.dataset.i], box = c.parentElement;
   if (box === $("#grid")) order = found;
   else if (!c.closest("#drawer")) order = [...box.querySelectorAll(".card")].map(x => T[+x.dataset.i]);
-  if (!c.closest("#drawer")) back = c;
+  if (!c.closest("#drawer")) { back = c; at = order.indexOf(t); }
   open(t.idx);
   $("#drawer").focus({ preventScroll: true });
 }
