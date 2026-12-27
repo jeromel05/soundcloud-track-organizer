@@ -198,6 +198,43 @@ def test_a_connection_lost_while_saving_keeps_the_label(library, tmp_path):
 
 
 @needs_node
+def test_labels_wait_in_the_page_when_the_browser_cannot_keep_them(library, tmp_path):
+    r = click(library, tmp_path, [["off"], ["open", 0], ["genre", "trap"], ["wait"], ["on"], ["wait"]], full=True)
+    assert r["labels"] == {"4": {"genres": ["trap"]}} and r["mine"][0] == ["trap"]
+
+
+@needs_node
+def test_labels_wait_when_something_else_answers(library, tmp_path):
+    steps = [["denied"], ["open", 0], ["genre", "trap"], ["wait"], ["on"], ["wait"]]
+    r = click(library, tmp_path, steps)
+    assert r["labels"] == {"4": {"genres": ["trap"]}} and r["mine"][0] == ["trap"]
+
+
+@needs_node
+def test_a_label_another_tab_has_sent_is_not_sent_again(library, tmp_path):
+    waiting = {"3": {"genres": ["rap"], "click": "1"}, "4": {"genres": ["trap"], "click": "2"}}
+    # while this tab sends the first one, another tab sends the second, maybe followed by a newer label
+    r = click(
+        library,
+        tmp_path,
+        [["eval", "keep(OUTBOX, {})"], ["wait"]],
+        delays=[60],
+        store={"sctag-outbox": json.dumps(waiting)},
+    )
+    assert r["sent"] == [{"genres": ["rap"]}]
+
+
+@needs_node
+def test_a_connection_lost_while_retraining_is_not_a_failed_rebuild(library, tmp_path):
+    r = click(
+        library,
+        tmp_path,
+        [["eval", "void $('#retrain').onclick()"], ["off"], ["wait"], ["eval", "$('#retrain').disabled"]],
+    )
+    assert "Lost contact" in r["alerts"][0] and r["values"][-1] is True and not r["reloads"]
+
+
+@needs_node
 def test_labels_from_elsewhere_show_up_when_the_page_is_back(library, tmp_path):
     known = json.dumps({"4": {"genres": ["trap"]}, "3": {"genres": ["rap"]}})
     r = click(library, tmp_path, [["off"], ["wait"]], store={"sctag-labels": known})

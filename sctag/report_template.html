@@ -470,9 +470,10 @@ function ask({ title, text = "", ok, input }) {  // the text typed (or true) on 
 const label = (b, text) => b.querySelector("span").textContent = text;
 
 // ---- your computer: `sctag serve` answers there. On a phone it's often out of reach, and the page still works.
-const kept = key => { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } };
+const inPage = {};  // what the browser couldn't store
+const kept = key => { if (key in inPage) return inPage[key]; try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } };
 function keep(key, value) {
-  try { localStorage.setItem(key, JSON.stringify(value)); } catch { if (key === OUTBOX) toast("This browser is out of storage: your labels last until you close the page."); }
+  try { localStorage.setItem(key, JSON.stringify(value)); delete inPage[key]; } catch { inPage[key] = value; if (key === OUTBOX) toast("This browser is out of storage: your labels last until you close the page."); }
 }
 class Offline extends Error {}
 let connected = null;  // null: not known yet
@@ -482,7 +483,8 @@ async function api(path, { post, wait = 8000 } = {}) {  // wait: 0 for as long a
     res = await fetch(path, { ...(post && { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(post) }),
       ...(wait && { signal: AbortSignal.timeout(wait) }) });
   } catch {}
-  if (!res || [502, 503, 504].includes(res.status)) { setConnected(false); throw new Offline("no answer from your computer"); }  // 502: Tailscale answers, sctag serve doesn't
+  // 502-504: Tailscale answers, sctag serve doesn't; 403, 404: something else does, or the address isn't allowed (any more)
+  if (!res || [403, 404, 502, 503, 504].includes(res.status)) { setConnected(false); throw new Offline("no answer from your computer"); }
   return res;
 }
 async function getJson(path, options) {
@@ -766,17 +768,18 @@ const OUTBOX = "sctag-outbox", KNOWN = "sctag-labels";  // {track id: {genres?, 
 const outbox = () => kept(OUTBOX) || {};
 const nWaiting = () => Object.keys(outbox()).length;
 const sending = new Set();  // clicks on their way
-function enqueue(id, entry) {
+function enqueue(id, entry, again = false) {
   unsaved++; sending.add(entry.click);
-  saving = saving.then(() => send(id, entry));
+  saving = saving.then(() => send(id, entry, again));
 }
 function sent(id, click) {  // out of the outbox, unless you clicked again since
   const box = outbox();
   if (box[id]?.click === click) { delete box[id]; keep(OUTBOX, box); }
 }
-async function send(id, { click, ...body }) {
+async function send(id, { click, ...body }, again) {
   let labels = null;
-  if (connected !== false) try {
+  const done = again && outbox()[id]?.click !== click;  // another tab sent it meanwhile, or you clicked again
+  if (connected !== false && !done) try {
     labels = await getJson("/api/labels", { post: { id, ...body }, wait: 15000 });
     sent(id, click);
   } catch (e) {
@@ -861,7 +864,7 @@ $("#drawer").addEventListener("keydown", e => {
   $("#newtag").focus();
 });
 async function rebuildPages(b, busyText) {
-  const say = text => b.querySelector("span") ? label(b, text) : b.textContent = text;
+  const say = text => b.querySelector("span") ? label(b, text) : b.textContent = text, was = b.textContent.trim();
   b.disabled = true; b.classList.add("busy"); say(busyText);
   let error = null;
   try {
@@ -869,7 +872,13 @@ async function rebuildPages(b, busyText) {
     const r = await getJson("/api/rebuild", { post: {}, wait: 0 });
     if (r.ok) return reload();
     error = r.log;
-  } catch (e) { error = e.message; }
+  } catch (e) {
+    if (e instanceof Offline) {  // a phone that locks its screen drops the connection; your computer carries on
+      b.disabled = b === $("#retrain"); b.classList.remove("busy"); say(was);
+      return toast("Lost contact with your computer. If it’s still working on it, the new tags show up the next time you open this page.");
+    }
+    error = e.message;
+  }
   b.disabled = false; b.classList.remove("busy"); say("Try again");
   toast(`The rebuild failed: ${String(error).slice(0, 300)}`);
 }
@@ -1164,7 +1173,7 @@ async function sync() {
   const waiting = Object.entries(outbox()).filter(([, entry]) => !sending.has(entry.click));
   if (!unsaved && JSON.stringify(labels) !== JSON.stringify(kept(KNOWN))) { learnLabels(labels); renderChips(); render(); renderTodo(); }
   if (waiting.length) {
-    waiting.forEach(([id, entry]) => enqueue(id, entry));
+    waiting.forEach(([id, entry]) => enqueue(id, entry, true));
     await saving;
     if (!nWaiting()) toast(`${plural(waiting.length, "label")} sent to your computer.`);
   }
