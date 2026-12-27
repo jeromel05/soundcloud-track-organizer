@@ -30,7 +30,7 @@ sctag = "sctag.cli:main"
 packages = ["sctag"]
 
 [tool.setuptools.package-data]
-sctag = ["report_template.html", "playlists_browser.js"]
+sctag = ["report_template.html", "playlists_browser.js", "app/*"]
 
 [tool.ruff]
 line-length = 120

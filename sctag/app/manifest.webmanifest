@@ -1,0 +1,17 @@
+{
+  "id": "/",
+  "name": "SoundCloud likes",
+  "short_name": "Likes",
+  "description": "Browse, search and label your SoundCloud likes",
+  "start_url": "/report_tracks.html",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0f0f11",
+  "theme_color": "#0f0f11",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icon-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [{ "name": "Sets", "url": "/report_sets.html" }]
+}

@@ -22,6 +22,7 @@ PLAYLISTS = DATA / "playlists.json"  # which SoundCloud playlists `sctag playlis
 PLAYLISTS_SCRIPT = DATA / "playlists_browser.js"  # makes them: paste it in the console of soundcloud.com
 # Your settings, editable by hand: {"username": "...", "liked_since": "YYYY-MM-DD"}. `sctag run` / `fetch` save the
 # username (the Refresh button uses it) and --since; likes and reposts older than liked_since are skipped.
+# `sctag phone` adds "phone_host": the address, besides this machine's own, that `sctag serve` answers to.
 SETTINGS = DATA / "settings.json"
 
 

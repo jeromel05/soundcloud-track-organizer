@@ -11,7 +11,8 @@ that run on your own computer. Made for curating DJ sets out of a big pile of li
 - **Your own genres**: label a few tracks in the page and a small model learns your vocabulary and tags the rest.
 - **Your posts and reposts** are fetched too; the Source filter picks likes, posts and/or reposts.
 - **Refresh likes** in the served page fetches new likes, analyzes them and rebuilds, without the terminal.
-- **On your phone**: turn the genres you pick into private SoundCloud playlists, to listen in the SoundCloud app.
+- **On your phone**: install the page as an app to browse and label anywhere, also while your computer is off (see
+  [Phone app](#phone-app)). Or turn the genres you pick into private SoundCloud playlists, to listen in the SoundCloud app.
 
 Audio is streamed in short 30 s windows and never written to disk; only tags and embeddings are kept.
 It only reads public data: no login, and it never likes, unlikes, follows or posts anything. The one exception is
@@ -81,9 +82,36 @@ All commands (`sctag <command> --help` for details):
 | `sctag analyze tracks\|sets` | analyze the audio; `--sample 20` to try it on a few likes first |
 | `sctag report` | train the genre model and build the HTML reports |
 | `sctag serve` | open the reports with live search and labelling |
+| `sctag phone` | use the page as an app on your phone |
 | `sctag genres` | list your genres; `add`, `rename` (or merge), `delete` them |
 | `sctag playlists` | report of the SoundCloud playlists you could make; `--browser` writes the script that makes them |
 | `sctag models` | download the Essentia models |
+
+## Phone app
+
+The page can be installed on an Android phone. Your computer still does the heavy work (audio models, search, fetching
+likes); the phone reaches it over [Tailscale](https://tailscale.com), a private network between your own devices.
+
+1. Install Tailscale on your computer and your phone, and log in to the same account on both.
+2. On your computer, run `sctag phone`: it looks up the computer's Tailscale address, allows it in `sctag serve`, and
+   prints the remaining steps: one `tailscale serve` command, and the address to open on your phone.
+3. If your reports are from an older version, rebuild them with `sctag report`. Then keep `sctag serve` running.
+4. Open the address in Chrome on your phone, then menu → *Add to Home screen* → *Install*.
+
+| | computer on | computer off |
+|---|---|---|
+| browse, filter, search titles, play | yes | yes (playing needs internet) |
+| label | yes | yes: labels wait on the phone and are sent when the computer is back |
+| vibe / cover search, genres, refresh, retrain | yes | no |
+
+Open the app once while the computer is on to save both pages; it updates its copy each time they meet. If you label
+the same track on both in the meantime, the label that waited on the phone wins. Clearing the browser's site data
+deletes labels that are still waiting.
+
+`sctag serve` keeps listening on your computer only. Everyone on your Tailscale network can open the page and change
+labels, so mind who you share it with. Use `tailscale serve`, never `tailscale funnel`, which would make it public.
+Tailscale's HTTPS certificates put your computer's Tailscale name (not your library) in a public log. To undo:
+`sctag phone --off` and `tailscale serve reset`.
 
 ## Playlists
 
@@ -172,6 +200,8 @@ sctag/
   search.py             text -> audio / cover search
   report.py             builds the HTML reports
   report_template.html  the report page
+  phone.py              allows your phone in, over Tailscale
+  app/                  what makes the page an installable app: icons, manifest, service worker
   serve.py              local server: live search, labelling, retrain, refresh
   playlists.py          your picked tags -> private SoundCloud playlists
   playlists_browser.js  the script that makes them in your browser (the only part that writes)

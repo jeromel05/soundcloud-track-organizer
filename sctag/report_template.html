@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f6f6f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#151518" media="(prefers-color-scheme: dark)">
 <title>SoundCloud Likes</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23f50'/%3E%3Cpath d='M8 13v6M13 9v14M18 12v8M23 7v18' stroke='%23fff' stroke-width='2.6' stroke-linecap='round'/%3E%3C/svg%3E">
 <style>
@@ -54,6 +56,7 @@ nav button i { margin-left: auto; font-style: normal; font-size: 12px; font-weig
 .foot { margin-top: auto; display: flex; flex-direction: column; gap: 8px; }
 .foot .sub { font-size: 12.5px; line-height: 1.5; padding: 0 4px 4px; }
 .acts2 { display: grid; gap: 8px; }
+.off { background: var(--tint); border-radius: var(--r); padding: 9px 11px; font-size: 13px; }
 .prog { height: 3px; border-radius: 3px; background: var(--fill-2); overflow: hidden; }
 .prog i { display: block; height: 100%; width: 0; background: var(--hot); transition: width .4s; }
 
@@ -286,6 +289,7 @@ dialog .row { flex-direction: row-reverse; justify-content: flex-start; margin-t
   .foot .acts2 .btn.primary span { display: inline; max-width: 104px; overflow: hidden; text-overflow: ellipsis; }
   .foot .acts2 .btn.primary svg { display: none; }
   .foot .sub, .foot .prog { grid-column: 1 / -1; padding: 0; }
+  .foot .off { grid-column: 1 / -1; }
   .foot .sub { font-size: 12px; order: 1; padding-bottom: 10px; margin-top: -2px; }
   nav { grid-column: 1 / -1; flex-direction: row; gap: 4px; overflow-x: auto; scrollbar-width: none; margin: 0 -16px; padding: 0 12px; }
   nav button { flex: none; gap: 6px; border-radius: 0; padding: 10px; background: none !important; border-bottom: 2px solid transparent; }
@@ -357,6 +361,7 @@ dialog .row { flex-direction: row-reverse; justify-content: flex-start; margin-t
     <button data-v="genres" hidden><svg><use href="#i-tag"/></svg>Genres</button>
   </nav>
   <div class="foot">
+    <p class="off" id="off" role="status" hidden></p>
     <div class="sub" id="sub"></div>
     <div class="prog" id="prog" hidden><i></i></div>
     <div class="acts2">
@@ -463,6 +468,29 @@ function ask({ title, text = "", ok, input }) {  // the text typed (or true) on 
   return new Promise(done => { d.onclose = () => done(d.returnValue === "ok" && (input == null || f.value.trim())); d.showModal(); });
 }
 const label = (b, text) => b.querySelector("span").textContent = text;
+
+// ---- your computer: `sctag serve` answers there. On a phone it's often out of reach, and the page still works.
+const kept = key => { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } };
+function keep(key, value) {
+  try { localStorage.setItem(key, JSON.stringify(value)); } catch { if (key === OUTBOX) toast("This browser is out of storage: your labels last until you close the page."); }
+}
+class Offline extends Error {}
+let connected = null;  // null: not known yet
+async function api(path, { post, wait = 8000 } = {}) {  // wait: 0 for as long as it takes
+  let res = null;
+  try {
+    res = await fetch(path, { ...(post && { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(post) }),
+      ...(wait && { signal: AbortSignal.timeout(wait) }) });
+  } catch {}
+  if (!res || [502, 503, 504].includes(res.status)) { setConnected(false); throw new Offline("no answer from your computer"); }  // 502: Tailscale answers, sctag serve doesn't
+  return res;
+}
+async function getJson(path, options) {
+  const res = await api(path, options), text = await res.text().catch(() => null);
+  if (text === null) { setConnected(false); throw new Offline("the connection was lost"); }
+  if (!res.ok) throw new Error(text || `HTTP ${res.status}`);
+  return JSON.parse(text);
+}
 
 // your labels win over the text tags and the genre model's guesses
 const genresOf = t => t.my_genres ?? [...t.text_genres, ...t.guess_genres].map(x => x[0]);
@@ -695,15 +723,15 @@ for (const mode of ["vibe", "cover"]) {
     title("Searching… The first search loads the models, about 20 s.");
     head.hidden = false; box.querySelector(".examples").hidden = true;
     out.innerHTML = '<div class="skel"></div>'.repeat(12);
-    let hits, error;
+    let hits, error, offline = false;
     try {
-      const res = await fetch(`/api/search?kind=${D.kind}&mode=${mode}&q=${encodeURIComponent(q)}`);
-      if (res.ok) hits = await res.json(); else error = await res.text();
-    } catch { error = "no answer from sctag serve. Is it still running?"; }
+      if (connected === false) await connect();
+      hits = await getJson(`/api/search?kind=${D.kind}&mode=${mode}&q=${encodeURIComponent(q)}`, { wait: connected === false ? 1000 : 120000 });
+    } catch (e) { offline = e instanceof Offline; error = offline ? "Your computer does the searching. Try again when it’s on; the examples work without it." : e.message; }
     if (mine !== asked) return;  // another search since
     const list = (hits || []).map(([id]) => byId.get(id)).filter(Boolean);
-    title(error ? "The search failed" : `Closest to “${q}”`);
-    out.innerHTML = list.map(card).join("") || empty("find", error ? "Something went wrong" : "No matches", esc(error || "Nothing is analyzed yet."));
+    title(offline ? "No search right now" : error ? "The search failed" : `Closest to “${q}”`);
+    out.innerHTML = list.map(card).join("") || empty("find", offline ? "Your computer can’t be reached" : error ? "Something went wrong" : "No matches", esc(error || "Nothing is analyzed yet."));
   };
 }
 
@@ -719,8 +747,9 @@ function renderTodo() {
   $("#ntodo").textContent = list.length || "";
   $("#todogrid").innerHTML = list.slice(0, 60).map(card).join("") || empty("check", "All caught up", "Nothing left to label. Retrain to put your labels to work.");
 }
-// a click shows right away; saves are sent one by one, in the order you clicked
-let saving = Promise.resolve(), unsaved = 0, saveError = null;
+// A click shows right away and is kept on this device (the outbox) until your computer has it, so you can also label
+// while it's off. Labels are sent one by one, in the order you clicked.
+let saving = Promise.resolve(), unsaved = 0, refusal = null, clicks = 0;
 function save(t, body) {
   if ("genres" in body) t.my_genres = body.genres;
   if ("energy" in body) t.my_energy = body.energy;
@@ -728,34 +757,55 @@ function save(t, body) {
   const chip = document.activeElement?.closest?.("#drawer .chip")?.dataset.n;
   open(t.idx, false); renderChips(); render(); renderTodo();
   if (chip) [...$("#drawer").querySelectorAll(".chip")].find(b => b.dataset.n === chip)?.focus({ preventScroll: true });
-  unsaved++;
-  saving = saving.then(() => send({ id: t.id, ...body }));
+  const box = outbox();
+  box[t.id] = { ...box[t.id], ...body, click: `${Date.now()}.${++clicks}` };
+  keep(OUTBOX, box);
+  enqueue(t.id, box[t.id]);
 }
-async function send(body) {
+const OUTBOX = "sctag-outbox", KNOWN = "sctag-labels";  // {track id: {genres?, energy?, click}}; the labels your computer last sent
+const outbox = () => kept(OUTBOX) || {};
+const nWaiting = () => Object.keys(outbox()).length;
+const sending = new Set();  // clicks on their way
+function enqueue(id, entry) {
+  unsaved++; sending.add(entry.click);
+  saving = saving.then(() => send(id, entry));
+}
+function sent(id, click) {  // out of the outbox, unless you clicked again since
+  const box = outbox();
+  if (box[id]?.click === click) { delete box[id]; keep(OUTBOX, box); }
+}
+async function send(id, { click, ...body }) {
   let labels = null;
-  try {
-    const res = await fetch("/api/labels", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    labels = await res.json();
-  } catch (e) { saveError = e; }
+  if (connected !== false) try {
+    labels = await getJson("/api/labels", { post: { id, ...body }, wait: 15000 });
+    sent(id, click);
+  } catch (e) {
+    if (!(e instanceof Offline)) { refusal = e; sent(id, click); }  // offline: it stays in the outbox
+  }
+  sending.delete(click);
   if (--unsaved) return;  // the page is ahead of this answer: wait for the last one
-  if (!saveError) return applyLabels(labels);
-  const error = saveError; saveError = null;
-  toast(`Some labels could not be saved (${error.message}). Is sctag serve still running?`);
-  try { labels ??= await (await fetch("/api/labels")).json(); } catch { return; }
+  showConnection();
+  if (!refusal) return labels && learnLabels(labels);
+  const error = refusal; refusal = null;
+  toast(`Some labels could not be saved: ${error.message}`);
+  try { labels ??= await getJson("/api/labels"); } catch { return; }
   if (unsaved) return;  // you clicked again meanwhile
-  applyLabels(labels); renderChips(); render(); renderTodo();  // back to what is really saved
+  learnLabels(labels); renderChips(); render(); renderTodo();  // back to what is really saved
   if ($("#drawer").classList.contains("open")) open(+$("#drawer").dataset.i, false);
 }
-async function reload() {  // leaving the page would drop the saves still waiting
+async function reload() {  // leaving the page would drop the saves still being sent
   while (unsaved) await saving;
+  try { await savePages(); } catch {}  // or the phone app would open the version it has
   location.reload();
 }
 addEventListener("beforeunload", e => { if (unsaved) e.preventDefault(); });
 const listOwnTags = () => T.forEach(t => (t.my_genres || []).forEach(g => D.genres.includes(g) || D.genres.push(g)));
 const labelKey = t => JSON.stringify([t.my_genres ?? null, t.my_energy ?? null]);
 const trained = new Map(T.filter(t => !t.pending).map(t => [t.id, labelKey(t)]));  // the labels this report was built with
-function applyLabels(labels) {
+function learnLabels(labels) { keep(KNOWN, labels); applyLabels(labels); }  // what your computer has now
+function applyLabels(known) {
+  const labels = { ...known };
+  for (const [id, { click, ...body }] of Object.entries(outbox())) labels[id] = { ...labels[id], ...body };
   T.forEach(t => { const l = labels[t.id] || {}; t.my_genres = l.genres ?? null; t.my_energy = l.energy ?? null; });
   listOwnTags();
   const fresh = T.filter(t => trained.has(t.id) && trained.get(t.id) !== labelKey(t)).length, b = $("#retrain");
@@ -816,8 +866,7 @@ async function rebuildPages(b, busyText) {
   let error = null;
   try {
     while (unsaved) await saving;  // train on all your labels
-    const res = await fetch("/api/rebuild", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
-    const r = res.ok ? await res.json() : { ok: false, log: await res.text() };
+    const r = await getJson("/api/rebuild", { post: {}, wait: 0 });
     if (r.ok) return reload();
     error = r.log;
   } catch (e) { error = e.message; }
@@ -830,13 +879,17 @@ $("#retrain").onclick = () => rebuildPages($("#retrain"), "Retraining…");
 let G = [];
 const parseWords = v => (v.match(/\s*\/(?:\\.|[^/])+\/\s*(?=,|$)|[^,]+/g) || []).map(w => w.trim()).filter(Boolean);
 async function loadGenres() {
-  const r = await (await fetch("/api/genres")).json();
+  let r;
+  try { r = await getJson("/api/genres"); } catch (e) {
+    $("#glist").innerHTML = empty("tag", "Can’t load your genres", e instanceof Offline ? "They’re on your computer, which can’t be reached now." : esc(e.message));
+    return;
+  }
   G = r.genres; $("#greset").hidden = !r.edited; renderGenres();
 }
 async function editGenre(body) {
-  const res = await fetch("/api/genres", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  if (!res.ok) { toast(cap(await res.text())); return false; }
-  const j = await res.json(), x = j.result || {};
+  let j;
+  try { j = await getJson("/api/genres", { post: body, wait: 30000 }); } catch (e) { toast(e instanceof Offline ? "Not saved: your computer can’t be reached." : cap(e.message)); return false; }
+  const x = j.result || {};
   G = j.genres; $("#greset").hidden = !j.edited;
   const changed = [x.labels && plural(x.labels, "label"), x.playlists && plural(x.playlists, "playlist pick")].filter(Boolean);
   $("#gmsg").textContent = `Saved${changed.length ? `, updated ${changed.join(" and ")}` : ""}${
@@ -894,12 +947,12 @@ $("#greset").onclick = async () => {
 const STEPS = { fetch: "Fetching likes…", rebuild: "Rebuilding…" };
 const ago = s => { const d = (Date.now() / 1000 - s) / 86400;
   return d < 1 ? "today" : d < 2 ? "yesterday" : `${Math.floor(d)} days ago`; };
-let seenRebuilds = null, tagsReady = false, merged = false;  // rebuilds of this page's report already shown
+let pollTimer = 0, seenRebuilds = null, tagsReady = false, merged = false;  // rebuilds of this page's report already shown
 function showJob(j) {
   const b = $("#refresh"), was = busy;
   busy = j.state === "running";
-  $("#retrain").disabled = busy;
-  b.disabled = busy && !tagsReady;
+  $("#retrain").disabled = busy || connected === false;
+  b.disabled = (busy || connected === false) && !tagsReady;
   b.classList.toggle("busy", busy && !tagsReady);
   b.classList.toggle("primary", tagsReady);
   $("#prog").hidden = !busy;
@@ -910,7 +963,7 @@ function showJob(j) {
   if (busy !== was) render();  // "analyzing…" vs "not analyzed yet"
 }
 async function mergeWaiting() {  // new likes show up right after the fetch, untagged but playable
-  const list = await (await fetch(`/api/pending?kind=${D.kind}`)).json();
+  const list = await getJson(`/api/pending?kind=${D.kind}`);
   const added = list.filter(t => !byId.has(t.id));
   for (const t of added) { t.idx = T.length; t._text = textOf(t); T.push(t); byId.set(t.id, t); }
   if (added.length) { setSub(); renderChips(); render(); }
@@ -922,7 +975,8 @@ function reloadWithNote(j) {
   reload();
 }
 async function poll(started = false) {
-  const j = await (await fetch("/api/refresh")).json();
+  clearTimeout(pollTimer);
+  const j = await getJson("/api/refresh");
   const rebuilds = (j.rebuilds || {})[D.kind] || 0;
   seenRebuilds ??= rebuilds;
   if (j.state === "running" && j.fetched && !merged) { merged = true; await mergeWaiting(); }
@@ -934,7 +988,7 @@ async function poll(started = false) {
   }
   if (tagsReady && j.state !== "running" && !now && !$("#drawer").classList.contains("open")) return reloadWithNote(j);
   showJob(j);
-  if (j.state === "running") return setTimeout(poll, 2000, true);
+  if (j.state === "running") { pollTimer = setTimeout(() => poll(true).catch(e => e instanceof Offline || console.error(e)), 2000); return; }
   if (j.state === "failed" && started) toast(`The refresh failed: ${j.error}. The terminal has the details.`);
 }
 $("#refresh").onclick = async () => {
@@ -942,18 +996,20 @@ $("#refresh").onclick = async () => {
     try { sessionStorage.setItem("sctag-note", $("#refresh").dataset.note); } catch {}
     return reload();
   }
-  let { username } = await (await fetch("/api/refresh")).json();
+  try { await refresh(); } catch (e) { toast(e instanceof Offline ? "Your computer can’t be reached." : `The refresh could not start: ${e.message}`); }
+};
+async function refresh() {
+  let { username } = await getJson("/api/refresh");
   if (!username) {
     username = await ask({ title: "Your SoundCloud username", text: "The part after soundcloud.com/ in your profile address. Your likes need to be public.", ok: "Fetch my likes", input: "your-name" });
     if (!username) return;
   }
   seenRebuilds = 0;  // a new job: all its rebuilds count
   merged = false;
-  const r = await fetch("/api/refresh", { method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ username }) });
-  if (!r.ok && r.status !== 409) return toast(`The refresh could not start: ${await r.text()}`);
-  poll(true);
-};
+  const r = await api("/api/refresh", { post: { username } });
+  if (!r.ok && r.status !== 409) throw new Error(await r.text());
+  await poll(true);
+}
 
 // ---- details panel and player
 let order = [];  // what "previous" and "next" go through: the list you opened the track from
@@ -1005,17 +1061,27 @@ function open(i, play = true) {
     <h3>Themes</h3><table>${rows(t.moodtheme)}</table>
     <h3>Character</h3><table>${rows(bin.map(k => [cap(k), t[k]]))}</table></details>`;
   }
+  if (NARROW.matches && !d.classList.contains("open")) history.pushState({ panel: true }, "");  // the phone's back button closes it
   d.classList.add("open");
   d.scrollTop = keepScroll;
   if (!play) return;
   now = t;
-  $("#player").src = `https://w.soundcloud.com/player/?url=${encodeURIComponent(t.url)}&auto_play=true&visual=false&show_comments=false&hide_related=true&color=%23ff5500`;
+  // a new frame each time: changing the address of one adds a step to the browser history, and "back" would go through them
+  const player = $("#player").cloneNode();
+  player.src = `https://w.soundcloud.com/player/?url=${encodeURIComponent(t.url)}&auto_play=true&visual=false&show_comments=false&hide_related=true&color=%23ff5500`;
+  $("#player").replaceWith(player);
   $("#dock").hidden = false;
   document.documentElement.style.setProperty("--dock", "120px");
   markNow();
 }
 const markNow = () => document.querySelectorAll(".card").forEach(c => c.classList.toggle("now", T[+c.dataset.i] === now));
+const NARROW = matchMedia("(max-width: 640px)");
+addEventListener("popstate", () => $("#drawer").classList.contains("open") && hideDrawer());
 function closeDrawer() {
+  if (!$("#drawer").classList.contains("open")) return;
+  if (history.state?.panel) history.back(); else hideDrawer();
+}
+function hideDrawer() {
   $("#drawer").classList.remove("open");
   if (back && !back.isConnected) back = document.querySelector(`main > div:not([hidden]) .card[data-i="${back.dataset.i}"]`);  // redrawn meanwhile
   back?.focus({ preventScroll: true });
@@ -1072,6 +1138,73 @@ document.querySelector("nav").onclick = e => {
   show(v); scrollTo(0, 0);
 };
 
+// ---- in and out of reach of your computer
+let retry = 0, connecting = null, note = null;
+function setConnected(yes) {
+  const was = connected;
+  connected = yes;
+  clearTimeout(retry);
+  if (!yes) retry = setTimeout(connect, 20000);
+  if (was === yes) return;
+  $("#gadd").hidden = !yes;
+  if (!yes) { clearTimeout(pollTimer); showJob({ state: "idle" }); }
+  else if (was === false && !$("#genres").hidden) loadGenres();
+  showConnection();
+}
+function showConnection() {
+  const n = nWaiting();
+  $("#off").hidden = connected !== false;
+  $("#off").textContent = `Your computer can’t be reached. Browsing and labelling still work.${n ? ` ${plural(n, "label")} waiting to be sent.` : ""}`;
+}
+// gets what changed on your computer and sends what waited here: when the page opens, comes back into view or finds it again
+const connect = () => connecting ??= sync().catch(e => e instanceof Offline || console.error(e)).finally(() => connecting = null);
+async function sync() {
+  let labels = await getJson("/api/labels", { wait: 5000 });
+  setConnected(true);
+  const waiting = Object.entries(outbox()).filter(([, entry]) => !sending.has(entry.click));
+  if (!unsaved && JSON.stringify(labels) !== JSON.stringify(kept(KNOWN))) { learnLabels(labels); renderChips(); render(); renderTodo(); }
+  if (waiting.length) {
+    waiting.forEach(([id, entry]) => enqueue(id, entry));
+    await saving;
+    if (!nWaiting()) toast(`${plural(waiting.length, "label")} sent to your computer.`);
+  }
+  const j = await getJson("/api/refresh");
+  subExtra.length = 0;
+  if (note || j.fetched_at) subExtra.push(note || `likes fetched ${ago(j.fetched_at)}`);
+  if (j.liked_since) subExtra.push(`since ${day(j.liked_since)}`);
+  setSub();
+  const newer = await savePages();
+  if (newer) {
+    if (untouched() && remember("sctag-tried", newer) !== newer) return reload();
+    tagsReady = true; $("#refresh").dataset.note = "";
+  }
+  if (tagsReady && j.state !== "running") showJob(j); else await poll();
+}
+// The phone app (any address but this machine's own): installable, and opens from the pages saved on the phone
+const APP = LIVE && !/^(localhost|127\.\d+\.\d+\.\d+|\[::1\])$/.test(location.hostname) && !!globalThis.navigator?.serviceWorker;
+const PAGES = ["/report_tracks.html", "/report_sets.html"];
+const versionOf = html => html.match(/"built": "(\d+)"/)?.[1];
+async function savePages() {  // both pages, for offline; returns the version of this one if your computer has a newer one
+  if (!APP) return null;
+  const cache = await caches.open("sctag-pages");
+  let newer = null;
+  for (const path of PAGES) {
+    const res = await api(path, { wait: 60000 }), old = await cache.match(path, { ignoreVary: true }), etag = res.headers.get("ETag");
+    if (!res.ok) continue;
+    if (path === `/report_${D.kind}.html`) { const v = versionOf(await res.clone().text()); if (v && v !== D.built) newer = v; }
+    if (!old || !etag || old.headers.get("ETag") !== etag) await cache.put(path, res);
+  }
+  return newer;
+}
+// just opened and nothing started yet: a newer version can replace this one without asking
+const untouched = () => performance.now() < 15000 && !now && !$("#drawer").classList.contains("open") && !$("#q").value && !nFilters() && scrollY < 200 && !$("#lib").hidden;
+function remember(key, value) { try { const old = sessionStorage.getItem(key); sessionStorage.setItem(key, value); return old; } catch { return value; } }
+if (APP) {
+  navigator.serviceWorker.register("/sw.js").catch(console.error);
+  navigator.storage?.persist?.();  // asks not to clear the labels waiting here when space runs low
+  document.head.append(Object.assign(document.createElement("link"), { rel: "manifest", href: "/manifest.webmanifest" }));
+}
+
 (async () => {
   if (LIVE) {
     document.querySelector('nav [data-v="todo"]').hidden = document.querySelector('nav [data-v="genres"]').hidden = false;
@@ -1079,17 +1212,15 @@ document.querySelector("nav").onclick = e => {
     let tab = null;
     try { tab = sessionStorage.getItem("sctag-tab"); sessionStorage.removeItem("sctag-tab"); } catch {}
     if (tab) show(tab);
-    applyLabels(await (await fetch("/api/labels")).json());
+    const known = kept(KNOWN);  // else the labels the page was built with
+    applyLabels(known || Object.fromEntries(T.filter(t => t.my_genres || t.my_energy).map(t => [t.id, { genres: t.my_genres, energy: t.my_energy }])));
     renderTodo();
-    let note = null;
     try { note = sessionStorage.getItem("sctag-note"); sessionStorage.removeItem("sctag-note"); } catch {}
-    const j = await (await fetch("/api/refresh")).json();
-    if (note || j.fetched_at) subExtra.push(note || `likes fetched ${ago(j.fetched_at)}`);
-    if (j.liked_since) subExtra.push(`since ${day(j.liked_since)}`);
-    setSub();
-    poll();
+    document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && connect());
+    addEventListener("online", connect);
   }
   renderChips(); render();
+  if (LIVE) await connect();
 })();
 </script>
 </body>
