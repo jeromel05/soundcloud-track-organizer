@@ -100,7 +100,11 @@ def test_the_set_planner_answers(ask, home, monkeypatch):
     r, body = ask("/api/plan", body={"action": "add", "link": "https://example.com"})
     assert r.status == 400 and b"isn't a link" in body
     assert ask("/api/plan/script?id=1")[0].status == 400
+    monkeypatch.setattr(setplan, "order_script", lambda plan, key: {}["x"])
+    r, body = ask("/api/plan/script?id=1")
+    assert r.status == 500 and b"KeyError" in body  # not a lost connection either
     (home / "setplan.json").write_text("[]")
+    assert ask("/api/plan")[0].status == 500
     assert ask("/api/plan", body={"action": "remove", "id": "1"})[0].status == 500  # an answer, not a lost connection
 
 

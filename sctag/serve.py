@@ -302,18 +302,23 @@ def make_handler(state):
             elif u.path == "/api/refresh":
                 fetched = LIKES.stat().st_mtime if LIKES.exists() else None
                 self.json({**state.job, "fetched_at": fetched, **settings()})
-            elif u.path == "/api/plan":
-                self.json(state.plan())
-            elif u.path in ("/api/plan/own", "/api/plan/script"):
+            elif u.path in ("/api/plan", "/api/plan/own", "/api/plan/script"):
                 from . import setplan
 
                 try:
+                    if u.path == "/api/plan":
+                        return self.json(state.plan())
                     if u.path.endswith("own"):
                         return self.json(setplan.own_playlists())
                     script = setplan.order_script(setplan.load(), parse_qs(u.query).get("id", [""])[0])
                     self.send(200, script.encode(), "text/plain; charset=utf-8")
                 except ValueError as e:
                     self.send(400, str(e).encode(), "text/plain; charset=utf-8")
+                except (BrokenPipeError, ConnectionResetError):
+                    raise  # the page is gone
+                except Exception as e:  # an answer, so the page doesn't say that your computer can't be reached
+                    log.exception("the set planner failed")
+                    self.send(500, repr(e).encode(), "text/plain; charset=utf-8")
             elif u.path == "/api/pending":
                 kind = parse_qs(u.query).get("kind", [""])[0]
                 if kind not in KINDS:
