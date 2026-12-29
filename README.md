@@ -103,7 +103,7 @@ likes); the phone reaches it over [Tailscale](https://tailscale.com), a private 
 
 | | computer on | computer off |
 |---|---|---|
-| set planner: order, tags, BPMs | yes | yes: changes wait too (adding a playlist and measuring BPMs need the computer) |
+| set planner: order, reserve, tags, BPMs | yes | yes: changes wait too (adding a playlist and measuring BPMs need the computer) |
 | browse, filter, search titles, play | yes | yes (playing needs internet) |
 | label | yes | yes: labels wait on the phone and are sent when the computer is back |
 | vibe / cover search, genres, refresh, retrain | yes | no |
@@ -131,17 +131,21 @@ Put a SoundCloud playlist in order for a DJ set, on your computer or your phone.
    Share button). The planner works on a copy: nothing changes on SoundCloud yet.
 2. **Move tracks** by their handle (with a mouse, by any part of the row), with the arrow keys, or to a position you
    type. Undo takes back moves.
-3. **Tag them**: tap a track and pick opener, calm, groovy, crescendo, energetic, peak or closer, or type your own. The
+3. **Not sure about a track?** *Move to reserve* (the arrow in its row, or *To reserve* after tapping it), or drag it
+   below the *Reserve* line. The reserve doesn't count in the set's length and graph. *Back into the set* puts a track
+   at the end of the set.
+4. **Tag them**: tap a track and pick opener, calm, groovy, crescendo, energetic, peak or closer, or type your own. The
    graph on top shows the BPM over the set, coloured by tag.
-4. **BPM**: tracks you liked have theirs already; *Measure the BPM* does the others. Detection is often off by half
+5. **BPM**: tracks you liked have theirs already; *Measure the BPM* does the others. Detection is often off by half
    or double: fix it with one tap, or type it. Below each BPM is the step from the track before, in orange when it's
    more than 6 % (half and double time count as the same tempo).
-5. **Put order on SoundCloud**, on a computer: it copies a script to paste into the console of soundcloud.com, logged
+6. **Put order on SoundCloud**, on a computer: it copies a script to paste into the console of soundcloud.com, logged
    in, for the reason [below](#playlists). It asks first, and can only change the order of that one playlist: it
-   refuses if the tracks aren't exactly the ones the playlist has now. *Update* reads the playlist again; your order,
-   tags and BPMs stay, and new tracks go last.
+   refuses if the tracks aren't exactly the ones the playlist has now. Tracks in reserve stay in the playlist, at its
+   end. *Update* reads the playlist again; your order, reserve, tags and BPMs stay, and new tracks go to the end of
+   the set.
 
-Your order, tags and BPMs are saved in `data/setplan.json`.
+Your order, reserve, tags and BPMs are saved in `data/setplan.json`.
 
 ## Playlists
 

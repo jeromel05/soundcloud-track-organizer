@@ -38,8 +38,9 @@ WORKERS = 3  # tracks whose BPM is measured at once
 
 
 def load():
-    """{"playlists": {id: {id, title, url, order, source}}, "tracks": {id: {..., tags?, my_bpm?, measured?}}}; `source`
-    is the order SoundCloud had when it was last read, `measured` the BPM of a track that has no analysis."""
+    """{"playlists": {id: {id, title, url, order, reserve?, source}}, "tracks": {id: {..., tags?, my_bpm?, measured?}}};
+    `reserve` are the tracks you aren't sure about, always the last ones of `order`; `source` is the order SoundCloud
+    had when it was last read, `measured` the BPM of a track that has no analysis."""
     return json.loads(SETPLAN.read_text()) if SETPLAN.exists() else {"playlists": {}, "tracks": {}}
 
 
@@ -126,11 +127,20 @@ def in_order(order, ids):
     return list(dict.fromkeys([i for i in order if i in known] + list(ids)))
 
 
+def arrange(order, reserve, ids):
+    """The `order` and `reserve` of a playlist with the tracks `ids`: the set first (new tracks at its end), then the
+    reserve. SoundCloud can only reorder a playlist's own tracks, so the reserve stays in it."""
+    order, reserve = in_order(order, ids), set(reserve)
+    last = [i for i in order if i in reserve]
+    return {"order": [i for i in order if i not in reserve] + last, "reserve": last}
+
+
 def add(plan, playlist, tracks):
-    """Add a playlist read from SoundCloud, or update it: your order, tags and BPMs stay."""
+    """Add a playlist read from SoundCloud, or update it: your order, reserve, tags and BPMs stay."""
     ids = [t["id"] for t in tracks]
     old = plan["playlists"].get(playlist["id"], {})
-    plan["playlists"][playlist["id"]] = {**playlist, "order": in_order(old.get("order", ids), ids), "source": ids}
+    mine = arrange(old.get("order", ids), old.get("reserve", ()), ids)
+    plan["playlists"][playlist["id"]] = {**playlist, **mine, "source": ids}
     for t in tracks:
         mine = {k: v for k, v in plan["tracks"].get(str(t["id"]), {}).items() if k in MINE}
         plan["tracks"][str(t["id"])] = {**t, **mine}
@@ -141,11 +151,13 @@ def edit(plan, body):
     away while you removed the playlist on your computer."""
     action, key = body.get("action"), str(body.get("id"))
     if action == "order":
-        order = body.get("order")
-        if not isinstance(order, list) or not all(isinstance(i, int) for i in order):
-            raise ValueError("order needs to be a list of track ids")
-        if pl := plan["playlists"].get(key):
-            pl["order"] = in_order(order, pl["order"])
+        pl = plan["playlists"].get(key, {"order": []})
+        # a phone can still have a page from before the reserve
+        order, reserve = body.get("order"), body.get("reserve", pl.get("reserve", []))
+        for ids in (order, reserve):
+            if not isinstance(ids, list) or not all(isinstance(i, int) for i in ids):
+                raise ValueError("order and reserve need to be lists of track ids")
+        pl.update(arrange(order, reserve, pl["order"]))
     elif action == "track":
         t = plan["tracks"].get(key, {})
         if "tags" in body:
