@@ -16,7 +16,7 @@ from urllib.parse import urlparse
 from .analyze import earlier_failure, kind_of, load_overrides
 from .config import ANALYSIS, KINDS, SETPLAN, settings, write_text
 from .playlists import browser_script
-from .soundcloud import API, UA, Client, slim_track
+from .soundcloud import API, UA, Client, _paginate, slim_track
 
 TAGS = (
     "opener",
@@ -100,14 +100,17 @@ def own_playlists():
     try:
         c = Client()
         user = c.get_json(f"{API}/resolve", url=f"https://soundcloud.com/{username}")
-        page = c.get_json(f"{API}/users/{user['id']}/playlists_without_albums", limit=100, linked_partitioning=1)
+        return _paginate(
+            c,
+            f"{API}/users/{user['id']}/playlists_without_albums",
+            {"limit": 100, "linked_partitioning": 1},
+            lambda p: (
+                p.get("permalink_url")
+                and {"title": p.get("title"), "url": p["permalink_url"], "n": p.get("track_count")}
+            ),
+        )
     except (OSError, RuntimeError) as e:
         raise ValueError(f"your playlists couldn't be listed: {e}") from e
-    return [
-        {"title": p.get("title"), "url": p["permalink_url"], "n": p.get("track_count")}
-        for p in page["collection"]
-        if p.get("permalink_url")
-    ]
 
 
 # --- the plan --------------------------------------------------------------------------------------------------------

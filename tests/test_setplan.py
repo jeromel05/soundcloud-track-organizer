@@ -101,6 +101,21 @@ def test_problems_with_a_link_are_explained(soundcloud):
         setplan.fetch_playlist("https://soundcloud.com/me/sets/missing")
 
 
+def test_all_your_playlists_are_listed(monkeypatch):
+    pages = {"first": ([1, 2], "next"), "next": ([3], None)}
+
+    class Client:
+        def get_json(self, endpoint, **params):
+            if endpoint.endswith("/resolve"):
+                return {"id": 7}
+            ids, more = pages["next" if endpoint == "next" else "first"]
+            return {"collection": [{"title": f"p{i}", "permalink_url": f"u{i}"} for i in ids], "next_href": more}
+
+    monkeypatch.setattr(setplan, "Client", Client)
+    monkeypatch.setattr(setplan, "settings", lambda: {"username": "me"})
+    assert [p["title"] for p in setplan.own_playlists()] == ["p1", "p2", "p3"]
+
+
 def test_updating_keeps_your_order_tags_and_bpms(state, soundcloud):
     state.edit_plan({"action": "order", "id": "55", "order": [3, 1, 2]})
     state.edit_plan({"action": "track", "id": 3, "tags": [" calm ", "calm", ""], "my_bpm": 128})
