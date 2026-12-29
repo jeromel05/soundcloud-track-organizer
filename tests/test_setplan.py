@@ -127,7 +127,8 @@ def test_updating_keeps_your_order_tags_and_bpms(state, soundcloud):
 
 
 def test_an_old_order_from_a_phone_cannot_lose_tracks(state):
-    order = state.edit_plan({"action": "order", "id": "55", "order": [60, 60, 999, 2]})["playlists"][0]["order"]
+    assert state.edit_plan({"action": "order", "id": "55", "order": [60, 60, 999, 2]}) == {"saved": True}
+    order = state.plan()["playlists"][0]["order"]
     assert order[:3] == [60, 2, 1] and sorted(order) == list(range(1, 61))
 
 
@@ -147,7 +148,7 @@ def test_changes_to_a_removed_playlist_are_ignored(state):
         {"action": "track", "id": 1, "my_bpm": 9000},
         {"action": "track", "id": 1, "my_bpm": "fast"},
         {"action": "track", "id": 1, "tags": "calm"},
-        {"action": "analyze", "id": "56"},
+        {"action": "measure", "id": "56"},
         {"action": "nonsense"},
     ],
 )
@@ -159,29 +160,50 @@ def test_bad_changes_are_refused(state, body):
 
 
 def test_measured_bpms_show_up_and_only_the_missing_ones_are_measured(state, soundcloud, monkeypatch):
-    out, done = soundcloud["analysis"], []
+    out, asked = soundcloud["analysis"], []
     (out / "1.json").write_text(json.dumps({"bpm": 124.2}))
     (out / "2.json").write_text('{"bpm": 12')  # damaged
     (out / "3.error").write_text("DRM protected")
     tracks = state.plan()["tracks"]
     assert tracks["1"]["bpm"] == 124.2 and tracks["2"]["pending"] == "queued" and tracks["3"]["pending"] == "drm"
 
-    def fake(kind, todo, workers, load_models, progress):
-        done.extend(t["id"] for t in todo)
-        for n, t in enumerate(todo, 1):
-            (out / f"{t['id']}.json").write_text(json.dumps({"bpm": 130.0}))
-            progress(kind, n, len(todo))
-        return []
+    def fake(tracks):
+        asked.append([t["id"] for t in tracks])
+        for t in tracks:
+            yield t["id"], *{4: (None, "DRM protected"), 5: (None, "no audio")}.get(t["id"], (130.0, None))
 
-    monkeypatch.setattr(analyze, "_analyze_all", fake)
+    monkeypatch.setattr(setplan, "measure_all", fake)
     state.job = {"state": "running"}
     with pytest.raises(ValueError, match="already analyzing"):
-        state.edit_plan({"action": "analyze", "id": "55"})
-    state.job = {"state": "running", "step": "setplan"}
-    state._analyze_plan("55")
-    assert sorted(done) == [2, *range(4, 61)]
-    assert state.job["state"] == "done" and state.job["done"] == 58
-    assert state.plan()["tracks"]["2"]["bpm"] == 130.0
+        state.edit_plan({"action": "measure", "id": "55"})
+
+    def measure():
+        state.job = {"state": "running", "done": 0, "failed": 0}
+        state._measure_plan("55")
+        return state.job
+
+    job = measure()
+    assert asked == [[2, *range(4, 61)]] and (job["state"], job["done"], job["failed"]) == ("done", 58, 2)
+    state.edit_plan({"action": "update", "id": "55"})  # what was measured stays
+    tracks = state.plan()["tracks"]
+    assert tracks["2"]["bpm"] == 130.0 and tracks["4"]["pending"] == "drm" and tracks["5"]["pending"] == "failed"
+    measure()
+    assert asked[1] == [5]  # failed ones can be tried again
+    (out / "2.json").write_text(json.dumps({"bpm": 99.0}))  # liked and analyzed since: same methods, more windows
+    assert state.plan()["tracks"]["2"]["bpm"] == 99.0
+
+
+def test_a_broken_track_does_not_stop_the_others(monkeypatch):
+    def stream_url(url):
+        if "bad" in url:
+            raise OSError("gone")
+        return url, 200
+
+    monkeypatch.setattr(analyze, "stream_url", stream_url)
+    monkeypatch.setattr(analyze, "decode", lambda url, start: [start] * (analyze.SR * 6))
+    monkeypatch.setattr(analyze, "_rhythm", lambda: lambda audio: (audio[0] + 80, None))
+    assert analyze.measure_bpm({"url": "ok", "duration_s": 200}, "tracks") == (180.0, None)  # the middle window
+    assert analyze.measure_bpm({"url": "bad", "duration_s": 200}, "tracks") == (None, "OSError('gone')")
 
 
 def test_the_script_has_your_order(state):

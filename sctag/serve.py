@@ -119,14 +119,15 @@ class State:
         return {**setplan.view(setplan.load()), "job": self.job}
 
     def edit_plan(self, body):
-        """{action: add, link | update, id | order, id, order | track, id, tags?, my_bpm? | remove, id | analyze, id}"""
+        """{action: add, link | update, id | order, id, order | track, id, tags?, my_bpm? | remove, id | measure, id}.
+        Returns the new plan, except after "order" and "track": the page shows those already."""
         from . import setplan
 
         action, key, read = body.get("action"), str(body.get("id")), None
-        if action in ("update", "analyze") and key not in setplan.load()["playlists"]:
+        if action in ("update", "measure") and key not in setplan.load()["playlists"]:
             raise ValueError("that playlist isn't in the planner any more")
-        if action == "analyze":
-            if not self.start_job("setplan", self._analyze_plan, key):
+        if action == "measure":
+            if not self.start_job("setplan", self._measure_plan, key):
                 raise ValueError("your computer is already analyzing. Try again when it's done")
         else:
             if action in ("add", "update"):  # slow: not while holding the lock
@@ -137,19 +138,27 @@ class State:
                 plan = setplan.load()
                 setplan.add(plan, *read) if read else setplan.edit(plan, body)
                 setplan.save(plan)
+        if action in ("order", "track"):
+            return {"saved": True}
         return {**self.plan(), **({"added": read[0]["id"]} if read else {})}
 
-    def _analyze_plan(self, key):
+    def _measure_plan(self, key):
         from . import setplan
-        from .analyze import analyze_tracks
 
         job = self.job
         try:
-            todo = setplan.to_analyze(setplan.load(), key)
-            failed = analyze_tracks(
-                todo, load_models=self.audio_models, progress=lambda kind, n, total: job.update(done=n, total=total)
-            )
-            job.update(state="done", failed=len(failed))
+            todo = setplan.to_measure(setplan.load(), key)
+            job["total"] = len(todo)
+            for track_id, bpm, error in setplan.measure_all(todo) if todo else ():
+                with self.edits:
+                    plan = setplan.load()
+                    setplan.set_measured(plan, track_id, bpm, error)
+                    setplan.save(plan)
+                if error:
+                    log.warning("no BPM for track %s: %s", track_id, error[:200])
+                job["failed"] += error is not None
+                job["done"] += 1
+            job["state"] = "done"
         except (Exception, SystemExit) as e:
             log.exception("measuring the BPMs failed")
             job.update(state="failed", error=repr(e))
@@ -167,18 +176,12 @@ class State:
     def refreshing(self):
         return self.job["state"] == "running"
 
-    def audio_models(self):
-        from .models import download
-
-        download()  # the first time, if `sctag run` never did
-        return self.encoders(audio=True)
-
     def start_refresh(self, username):
         """Fetch likes + uploads, analyze the new ones, rebuild, in a background thread. False if one is running."""
         return self.start_job("fetch", self._refresh, username)
 
     def start_job(self, step, work, *args):
-        """One job at a time: they share the audio models."""
+        """In the background, one at a time."""
         with self.lock:
             if self.refreshing:
                 return False
@@ -191,7 +194,12 @@ class State:
 
     def _refresh(self, username):
         from .analyze import analyze
+        from .models import download
         from .soundcloud import save_likes
+
+        def models():
+            download()  # the first time, if `sctag run` never did
+            return self.encoders(audio=True)
 
         job = self.job
         try:
@@ -213,7 +221,7 @@ class State:
             for kind in KINDS:
                 last = {"at": time.time()}
                 job.update(step=kind, done=0, total=0)
-                failed = analyze(kind, load_models=self.audio_models, progress=progress)
+                failed = analyze(kind, load_models=models, progress=progress)
                 job["failed"] += sum(t["id"] in new for t, _ in failed)  # not the old ones retried every time
                 rebuild(kind)  # this kind's page gets its tags without waiting for the next kind
             job["state"] = "done"
@@ -243,7 +251,10 @@ def make_handler(state):
                 self.wfile.write(body)
 
         def json(self, obj):
-            self.send(200, json.dumps(obj, ensure_ascii=False).encode(), "application/json")
+            body, headers = json.dumps(obj, ensure_ascii=False).encode(), ()
+            if len(body) > 2000 and "gzip" in self.headers.get("Accept-Encoding", ""):
+                body, headers = gzip.compress(body, 1), [("Content-Encoding", "gzip")]
+            self.send(200, body, "application/json", headers)
 
         def file(self, path, ctype):
             """A file, sent only if the browser's copy is out of date, and compressed: phones may be on mobile data."""

@@ -128,7 +128,7 @@ Put a SoundCloud playlist in order for a DJ set, on your computer or your phone.
    type. Undo takes back moves.
 3. **Tag them**: tap a track and pick opener, calm, groovy, crescendo, energetic, peak or closer, or type your own. The
    graph on top shows the BPM over the set, coloured by tag.
-4. **BPM**: tracks you liked have theirs already; *Measure the BPM* analyzes the others. Detection is often off by half
+4. **BPM**: tracks you liked have theirs already; *Measure the BPM* does the others. Detection is often off by half
    or double: fix it with one tap, or type it. Below each BPM is the step from the track before, in orange when it's
    more than 6 % (half and double time count as the same tempo).
 5. **Put order on SoundCloud**, on a computer: it copies a script to paste into the console of soundcloud.com, logged

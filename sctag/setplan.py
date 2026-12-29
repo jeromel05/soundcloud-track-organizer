@@ -7,15 +7,17 @@ that one playlist of yours: it refuses if the tracks aren't exactly the ones it 
 """
 
 import contextlib
+import functools
 import json
+import multiprocessing
 import re
 import urllib.error
 import urllib.request
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from urllib.parse import urlparse
 
-from .analyze import earlier_failure, kind_of, load_overrides
+from .analyze import earlier_failure, is_drm, kind_of, load_overrides, measure_bpm
 from .config import ANALYSIS, KINDS, SETPLAN, settings, write_text
-from .playlists import browser_script
 from .soundcloud import API, UA, Client, _paginate, slim_track
 
 TAGS = (
@@ -31,11 +33,13 @@ KEPT = ("id", "title", "artist", "url", "artwork_url", "duration_s", "full_durat
 HOSTS = ("soundcloud.com", "www.soundcloud.com", "m.soundcloud.com")
 SHORT_LINKS = "on.soundcloud.com"  # what the SoundCloud app shares
 MAX_BATCH = 50  # tracks per request
+MINE = ("tags", "my_bpm", "measured", "unmeasured")  # what a track keeps when its playlist is read again
+WORKERS = 3  # tracks whose BPM is measured at once
 
 
 def load():
-    """{"playlists": {id: {id, title, url, order, source}}, "tracks": {id: {..., tags?, my_bpm?}}}; `source` is the
-    order SoundCloud had when it was last read."""
+    """{"playlists": {id: {id, title, url, order, source}}, "tracks": {id: {..., tags?, my_bpm?, measured?}}}; `source`
+    is the order SoundCloud had when it was last read, `measured` the BPM of a track that has no analysis."""
     return json.loads(SETPLAN.read_text()) if SETPLAN.exists() else {"playlists": {}, "tracks": {}}
 
 
@@ -128,7 +132,7 @@ def add(plan, playlist, tracks):
     old = plan["playlists"].get(playlist["id"], {})
     plan["playlists"][playlist["id"]] = {**playlist, "order": in_order(old.get("order", ids), ids), "source": ids}
     for t in tracks:
-        mine = {k: v for k, v in plan["tracks"].get(str(t["id"]), {}).items() if k in ("tags", "my_bpm")}
+        mine = {k: v for k, v in plan["tracks"].get(str(t["id"]), {}).items() if k in MINE}
         plan["tracks"][str(t["id"])] = {**t, **mine}
 
 
@@ -164,28 +168,51 @@ def tracks_of(plan, key):
     return [plan["tracks"][str(i)] for i in plan["playlists"][key]["order"]]
 
 
-def measured(track, overrides):
-    """{"bpm"} from the analysis of a track, or {"pending": "queued" | "failed" | "drm"}."""
+@functools.lru_cache(20_000)
+def analyzed_bpm(path, mtime):
+    return json.loads(path.read_text()).get("bpm")
+
+
+def with_bpm(track, overrides):
+    """The track with its `bpm`, or why there's none yet: `pending` is "queued", "failed" or "drm"."""
     for kind in KINDS:
+        path = ANALYSIS / kind / f"{track['id']}.json"
         with contextlib.suppress(FileNotFoundError, ValueError):  # not analyzed, or cut off while it was written
-            return {"bpm": json.loads((ANALYSIS / kind / f"{track['id']}.json").read_text()).get("bpm")}
-    return {"pending": earlier_failure(track, ANALYSIS / kind_of(track, overrides)) or "queued"}
+            return {**track, "bpm": analyzed_bpm(path, path.stat().st_mtime_ns)}
+    if track.get("measured"):
+        return {**track, "bpm": track["measured"]}
+    failure = track.get("unmeasured") or earlier_failure(track, ANALYSIS / kind_of(track, overrides))
+    return {**track, "pending": failure or "queued"}
 
 
-def to_analyze(plan, key):
+def to_measure(plan, key):
     """The tracks of a playlist whose BPM can still be measured."""
     overrides = load_overrides()
-    return [
-        t
-        for t in tracks_of(plan, key)
-        if not t.get("gone") and measured(t, overrides).get("pending") in ("queued", "failed")
-    ]
+    tracks = [with_bpm(t, overrides) for t in tracks_of(plan, key)]
+    return [t for t in tracks if not t.get("gone") and t.get("pending") in ("queued", "failed")]
+
+
+def measure_all(tracks):
+    """Yields (track id, BPM or None, error message or None) as they come."""
+    overrides = load_overrides()
+    with ProcessPoolExecutor(min(WORKERS, len(tracks)), multiprocessing.get_context("spawn")) as pool:
+        jobs = {pool.submit(measure_bpm, t, kind_of(t, overrides)): t["id"] for t in tracks}
+        try:
+            for job in as_completed(jobs):
+                yield jobs[job], *job.result()
+        finally:
+            pool.shutdown(cancel_futures=True)
+
+
+def set_measured(plan, track_id, bpm, error):
+    if t := plan["tracks"].get(str(track_id)):
+        t["measured"], t["unmeasured"] = bpm, error and ("drm" if is_drm(error) else "failed")
 
 
 def view(plan):
     """What the page shows: the plan, with the measured BPMs."""
     overrides, used = load_overrides(), {i for pl in plan["playlists"].values() for i in pl["order"]}
-    tracks = {i: {**t, **measured(t, overrides)} for i, t in plan["tracks"].items() if t["id"] in used}
+    tracks = {i: with_bpm(t, overrides) for i, t in plan["tracks"].items() if t["id"] in used}
     return {"tags": TAGS, "playlists": list(plan["playlists"].values()), "tracks": tracks}
 
 
@@ -193,6 +220,8 @@ def order_script(plan, key):
     """The JavaScript that puts this playlist in your order on SoundCloud."""
     if key not in plan["playlists"]:
         raise ValueError("that playlist isn't in the planner any more")
+    from .playlists import browser_script  # slow to import
+
     pl, c = plan["playlists"][key], Client()
     if not c.client_id:
         raise ValueError("update the playlist from SoundCloud first")

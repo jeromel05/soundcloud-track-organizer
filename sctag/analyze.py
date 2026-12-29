@@ -176,6 +176,29 @@ def summarize(labels, track, kind, starts, windows, cover_emb):
 
 
 @functools.cache
+def _rhythm():
+    import essentia
+
+    essentia.log.infoActive = essentia.log.warningActive = False
+    import essentia.standard as es
+
+    return es.RhythmExtractor2013(method="multifeature")  # the one of AudioModels
+
+
+def measure_bpm(track, kind):
+    """(BPM, None) of a track, or (None, error message). Much faster than a whole analysis: needs no models. The set
+    planner runs it in other processes, because Essentia holds up every thread of its own."""
+    rhythm = _rhythm()  # not a problem of this track if it fails
+    try:
+        url, duration = stream_url(track["url"])
+        starts = window_starts(duration or track["duration_s"], kind)
+        bpms = [float(rhythm(a)[0]) for s in starts if len(a := decode(url, s)) > SR * 5]
+        return (round(float(np.median(bpms)), 1), None) if bpms else (None, "no audio")
+    except Exception as e:
+        return None, repr(e)
+
+
+@functools.cache
 def audio_models():
     """Loaded once per process, shared by tracks and sets."""
     from .models import AudioModels
@@ -221,25 +244,6 @@ def _analyze_all(kind, todo, workers, load_models=None, progress=None):
     return failed
 
 
-def _analyze_twice(kind, todo, workers=4, load_models=None, progress=None):
-    """Analyze `todo`, and retry the failures once (except DRM)."""
-    (ANALYSIS / kind).mkdir(parents=True, exist_ok=True)
-    failed = _analyze_all(kind, todo, workers, load_models, progress)
-    if retry := [t for t, err in failed if not is_drm(err)]:
-        log.info("retrying %d failures", len(retry))
-        failed = [f for f in failed if is_drm(f[1])] + _analyze_all(kind, retry, workers, load_models, progress)
-    return failed
-
-
-def analyze_tracks(tracks, load_models=None, progress=None):
-    """Analyze these tracks, liked or not (the set planner's). Returns the failures as [(track, error message)]."""
-    overrides, failed = load_overrides(), []
-    for kind in ("tracks", "sets"):
-        if todo := [t for t in tracks if kind_of(t, overrides) == kind]:
-            failed += _analyze_twice(kind, todo, load_models=load_models, progress=progress)
-    return failed
-
-
 def analyze(kind, sample=None, workers=4, load_models=None, progress=None):
     """Analyze all likes of one kind that aren't analyzed yet; failures are retried once (except DRM).
 
@@ -253,6 +257,7 @@ def analyze(kind, sample=None, workers=4, load_models=None, progress=None):
     if sample and sample < len(likes):
         likes = [likes[int(i)] for i in np.linspace(0, len(likes) - 1, sample)]
     out = ANALYSIS / kind
+    out.mkdir(parents=True, exist_ok=True)
     waiting = [t for t in likes if not (out / f"{t['id']}.json").exists()]
     todo = [t for t in waiting if earlier_failure(t, out) != "drm"]
     n_drm = len(waiting) - len(todo)
@@ -261,7 +266,10 @@ def analyze(kind, sample=None, workers=4, load_models=None, progress=None):
         log.info("%s: skipping %d DRM-protected ones", kind, n_drm)
     if not todo:
         return []
-    failed = _analyze_twice(kind, todo, workers, load_models, progress)
+    failed = _analyze_all(kind, todo, workers, load_models, progress)
+    if retry := [t for t, err in failed if not is_drm(err)]:
+        log.info("retrying %d failures", len(retry))
+        failed = [f for f in failed if is_drm(f[1])] + _analyze_all(kind, retry, workers, load_models, progress)
     n_drm = sum(is_drm(err) for _, err in failed)
     log.info("%s: %d analyzed, %d failed (%d DRM-protected)", kind, len(todo) - len(failed), len(failed), n_drm)
     return failed
