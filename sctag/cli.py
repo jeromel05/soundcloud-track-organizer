@@ -25,6 +25,21 @@ anything and never touches likes, follows or other playlists.
 """
 
 
+PHONE_STEPS = """\
+Saved: sctag serve now also answers to {host}.
+
+1. Pass that address on to it. Once is enough, Tailscale remembers it:
+     tailscale serve --bg {port}
+   Use "serve", not "funnel": funnel would open it to the whole internet.
+2. Keep  sctag serve  running on this computer.
+3. On your phone, with Tailscale on, open in Chrome:
+     https://{host}
+   then menu (three dots) > Add to Home screen > Install.
+
+The app opens without this computer too: search, refresh and retrain wait until it's back.
+"""
+
+
 def wait_until(hhmm):
     start = datetime.datetime.combine(datetime.date.today(), datetime.time.fromisoformat(hhmm))
     if (delay := (start - datetime.datetime.now()).total_seconds()) > 0:
@@ -74,6 +89,17 @@ def cmd_serve(args):
     from .serve import serve
 
     serve(args.port)
+
+
+def cmd_phone(args):
+    from . import phone
+
+    if args.off:
+        phone.forget()
+        print("The phone address is no longer accepted. To stop Tailscale from passing it on:\n  tailscale serve reset")
+        return
+    host = phone.allow(args.name)
+    print(PHONE_STEPS.format(host=host, port=args.port))
 
 
 def cmd_playlists(args):
@@ -171,6 +197,12 @@ def parser():
     c = sub.add_parser("serve", help="open the reports with live search and labelling")
     c.add_argument("--port", type=int, default=8765, help="default: 8765")
     c.set_defaults(func=cmd_serve)
+
+    c = sub.add_parser("phone", help="use the page as an app on your phone, over Tailscale")
+    c.add_argument("name", nargs="?", help="this computer's Tailscale name (default: ask Tailscale)")
+    c.add_argument("--port", type=int, default=8765, help="the port of sctag serve (default: 8765)")
+    c.add_argument("--off", action="store_true", help="stop accepting the phone address")
+    c.set_defaults(func=cmd_phone)
 
     c = sub.add_parser(
         "playlists",

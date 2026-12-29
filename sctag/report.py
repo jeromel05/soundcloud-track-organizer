@@ -6,6 +6,7 @@ the title / tags (text_tags) and the genre model trained on both (classify). Moo
 
 import json
 import logging
+import time
 import zipfile
 from collections import Counter
 from pathlib import Path
@@ -172,11 +173,12 @@ def script_json(obj):
     return json.dumps(obj, ensure_ascii=False).replace("<", "\\u003c")
 
 
-def page(kind, recs, labels, pending, vibe=None, covers=None, learned=()):
+def page(kind, recs, labels, pending, vibe=None, covers=None, learned=(), built=""):
     """The HTML of one report."""
     vocab = list(vocabulary())
     vocab += sorted({g for e in labels.values() for g in e.get("genres", ())} - set(vocab))  # your own tags
     payload = {
+        "built": built,  # first: the phone app looks for it to tell versions apart
         "kind": kind,
         "tracks": recs,
         "vibe": vibe or {},
@@ -201,7 +203,7 @@ def write(kind, recs, ix, enc, gm, labels):
     covers = {q: best(ix.cover_scores(e), 6) for q, e in zip(COVER_QUERIES, enc.clip_text(COVER_QUERIES), strict=True)}
     out = report_path(kind)
     # waiting: liked but not analyzed yet, shown and playable without tags
-    write_text(out, page(kind, recs, labels, waiting(kind), vibe, covers, gm.learned()))
+    write_text(out, page(kind, recs, labels, waiting(kind), vibe, covers, gm.learned(), str(time.time_ns())))
     library = [{k: r.get(k) for k in LIBRARY_FIELDS} for r in recs]  # your labels are applied when it's read
     write_text(library_path(kind), json.dumps(library, ensure_ascii=False))
     guessed = sum(bool(r["guess_genres"]) and not r["text_genres"] for r in recs)

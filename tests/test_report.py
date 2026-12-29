@@ -177,3 +177,65 @@ def test_next_from_a_similar_track_continues_the_list(library, tmp_path):
     step = "order = [T[0], T[1], T[2]]; at = 1; "  # T[3] was opened from "More like this", so it isn't in the list
     steps = [["eval", f"{step} neighbour(T[3], {by}).idx"] for by in (1, -1)]
     assert click(library, tmp_path, steps)["values"] == [2, 0]
+
+
+@needs_node
+def test_labels_made_offline_wait_and_are_sent_later(library, tmp_path):
+    steps = [["off"], ["open", 0], ["genre", "trap"], ["genre", "drill"], ["wait"]]
+    r = click(library, tmp_path, steps)
+    assert r["labels"] == {} and r["mine"][0] == ["trap", "drill"]  # not saved yet, and not undone
+    # the browser is closed, and opened again with the server back
+    r = click(library, tmp_path, [["wait"]], store=r["store"])
+    assert r["labels"] == {"4": {"genres": ["trap", "drill"]}} and r["mine"][0] == ["trap", "drill"]
+    assert json.loads(r["store"]["sctag-outbox"]) == {}
+
+
+@needs_node
+def test_a_connection_lost_while_saving_keeps_the_label(library, tmp_path):
+    steps = [["open", 0], ["genre", "trap"], ["off"], ["wait"], ["open", 1], ["genre", "rap"], ["on"], ["wait"]]
+    r = click(library, tmp_path, steps, delays=[30])
+    assert r["labels"] == {"4": {"genres": ["trap"]}, "3": {"genres": ["rap"]}}
+
+
+@needs_node
+def test_labels_wait_in_the_page_when_the_browser_cannot_keep_them(library, tmp_path):
+    r = click(library, tmp_path, [["off"], ["open", 0], ["genre", "trap"], ["wait"], ["on"], ["wait"]], full=True)
+    assert r["labels"] == {"4": {"genres": ["trap"]}} and r["mine"][0] == ["trap"]
+
+
+@needs_node
+def test_labels_wait_when_something_else_answers(library, tmp_path):
+    steps = [["denied"], ["open", 0], ["genre", "trap"], ["wait"], ["on"], ["wait"]]
+    r = click(library, tmp_path, steps)
+    assert r["labels"] == {"4": {"genres": ["trap"]}} and r["mine"][0] == ["trap"]
+
+
+@needs_node
+def test_a_label_another_tab_has_sent_is_not_sent_again(library, tmp_path):
+    waiting = {"3": {"genres": ["rap"], "click": "1"}, "4": {"genres": ["trap"], "click": "2"}}
+    # while this tab sends the first one, another tab sends the second, maybe followed by a newer label
+    r = click(
+        library,
+        tmp_path,
+        [["eval", "keep(OUTBOX, {})"], ["wait"]],
+        delays=[60],
+        store={"sctag-outbox": json.dumps(waiting)},
+    )
+    assert r["sent"] == [{"genres": ["rap"]}]
+
+
+@needs_node
+def test_a_connection_lost_while_retraining_is_not_a_failed_rebuild(library, tmp_path):
+    r = click(
+        library,
+        tmp_path,
+        [["eval", "void $('#retrain').onclick()"], ["off"], ["wait"], ["eval", "$('#retrain').disabled"]],
+    )
+    assert "Lost contact" in r["alerts"][0] and r["values"][-1] is True and not r["reloads"]
+
+
+@needs_node
+def test_labels_from_elsewhere_show_up_when_the_page_is_back(library, tmp_path):
+    known = json.dumps({"4": {"genres": ["trap"]}, "3": {"genres": ["rap"]}})
+    r = click(library, tmp_path, [["off"], ["wait"]], store={"sctag-labels": known})
+    assert r["mine"][:2] == [None, None]  # the server has no labels, and it was there when the page opened

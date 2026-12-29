@@ -1,17 +1,19 @@
 """Local server for the reports: live vibe / cover search, your own labels to train the genre model, and a
 refresh button that picks up new likes.
 
-Listens on 127.0.0.1 only. Labels are saved to data/labels.json and genre edits to data/genres.json; "Retrain" in
-the page rebuilds the reports with them. SoundCloud is only contacted when you press "Refresh likes" (read-only,
-like `sctag fetch`).
+Listens on 127.0.0.1 only; your phone gets in through `tailscale serve` (see phone.py). Labels are saved to
+data/labels.json and genre edits to data/genres.json; "Retrain" in the page rebuilds the reports with them.
+SoundCloud is only contacted when you press "Refresh likes" (read-only, like `sctag fetch`).
 """
 
 import contextlib
+import gzip
 import json
 import logging
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from .config import KINDS, LABELS, LIKES, report_path, settings, write_text
@@ -19,6 +21,14 @@ from .search import Index, best
 
 log = logging.getLogger(__name__)
 PAGES = {f"/{report_path(k).name}": k for k in KINDS}
+APP = Path(__file__).parent / "app"  # what makes the page installable on a phone, and usable offline
+APP_FILES = {
+    "/sw.js": "text/javascript",
+    "/manifest.webmanifest": "application/manifest+json",
+    "/icon-192.png": "image/png",
+    "/icon-512.png": "image/png",
+    "/icon-maskable.png": "image/png",
+}
 REBUILD_EVERY_S = 180  # during a refresh, finished likes show up with their tags at most this late
 
 
@@ -175,8 +185,10 @@ def read_labels():
 
 def make_handler(state):
     class Handler(BaseHTTPRequestHandler):
-        def send(self, code, body, ctype):
+        def send(self, code, body, ctype, headers=()):
             self.send_response(code)
+            for name, value in headers:
+                self.send_header(name, value)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
@@ -186,12 +198,25 @@ def make_handler(state):
         def json(self, obj):
             self.send(200, json.dumps(obj, ensure_ascii=False).encode(), "application/json")
 
+        def file(self, path, ctype):
+            """A file, sent only if the browser's copy is out of date, and compressed: phones may be on mobile data."""
+            etag = f'"{path.stat().st_mtime_ns:x}"'
+            headers = [("ETag", etag), ("Cache-Control", "no-cache"), ("Vary", "Accept-Encoding")]
+            if self.headers.get("If-None-Match", "").removeprefix("W/") == etag:
+                return self.send(304, b"", ctype, headers)
+            body = path.read_bytes()
+            if ctype != "image/png" and "gzip" in self.headers.get("Accept-Encoding", ""):
+                body = gzip.compress(body, 5)
+                headers.append(("Content-Encoding", "gzip"))
+            self.send(200, body, ctype, headers)
+
         def local(self):
-            """Only answer to this machine's own names: another site's name pointed at 127.0.0.1 (DNS rebinding)
-            would get around the browser's same-origin rules."""
-            if urlparse(f"//{self.headers.get('Host', '')}").hostname in ("127.0.0.1", "localhost", "::1"):
+            """Only answer to this machine's own names, and the one you allowed with `sctag phone`: another site's
+            name pointed at 127.0.0.1 (DNS rebinding) would get around the browser's same-origin rules."""
+            host = urlparse(f"//{self.headers.get('Host', '')}").hostname
+            if host in ("127.0.0.1", "localhost", "::1") or (host and host == settings().get("phone_host")):
                 return True
-            self.send(403, b"open this page as http://127.0.0.1 or http://localhost", "text/plain")
+            self.send(403, b"open this page as http://127.0.0.1 or http://localhost, or run: sctag phone", "text/plain")
             return False
 
         def do_GET(self):
@@ -205,12 +230,13 @@ def make_handler(state):
             elif u.path in PAGES:
                 kind = PAGES[u.path]
                 if report_path(kind).exists():
-                    page = report_path(kind).read_bytes()
+                    self.file(report_path(kind), "text/html; charset=utf-8")
                 else:  # nothing analyzed yet: a page to start from, with the refresh button
                     from .report import empty_page
 
-                    page = empty_page(kind).encode()
-                self.send(200, page, "text/html; charset=utf-8")
+                    self.send(200, empty_page(kind).encode(), "text/html; charset=utf-8")
+            elif u.path in APP_FILES:
+                self.file(APP / u.path[1:], APP_FILES[u.path])
             elif u.path == "/api/labels":
                 self.json(read_labels())
             elif u.path == "/api/genres":
@@ -250,7 +276,11 @@ def make_handler(state):
             if not isinstance(body, dict):
                 return self.send(400, b"a JSON object is needed", "text/plain")
             if self.path == "/api/labels" and "id" in body:
-                self.json(state.save_label(body))
+                try:
+                    self.json(state.save_label(body))
+                except Exception as e:  # an answer, so the page doesn't take it for a lost connection and keep trying
+                    log.exception("saving a label failed")
+                    self.send(500, repr(e).encode(), "text/plain; charset=utf-8")
             elif self.path == "/api/refresh":
                 username = (body.get("username") or "").strip() or saved_username()
                 if not username:
@@ -285,5 +315,7 @@ def make_handler(state):
 def serve(port=8765):
     server = ThreadingHTTPServer(("127.0.0.1", port), make_handler(State()))
     log.info("http://127.0.0.1:%d  (ctrl-c to stop)", port)
+    if host := settings().get("phone_host"):
+        log.info("on your phone: https://%s", host)
     with contextlib.suppress(KeyboardInterrupt):
         server.serve_forever()
