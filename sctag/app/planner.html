@@ -299,7 +299,7 @@ async function sendAll() {
 }
 // when the page opens, comes back into view or finds your computer again
 let connecting = null;
-const connect = () => connecting ??= sync().catch(e => e instanceof Offline || console.error(e)).finally(() => connecting = null);
+const connect = () => connecting ??= sync().catch(e => e instanceof Offline || toast(`Something went wrong on your computer: ${e.message}`)).finally(() => connecting = null);
 async function sync() {
   const view = await getPlan({ wait: 5000 });
   setConnected(true);
