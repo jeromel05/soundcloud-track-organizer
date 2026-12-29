@@ -221,6 +221,25 @@ def _analyze_all(kind, todo, workers, load_models=None, progress=None):
     return failed
 
 
+def _analyze_twice(kind, todo, workers=4, load_models=None, progress=None):
+    """Analyze `todo`, and retry the failures once (except DRM)."""
+    (ANALYSIS / kind).mkdir(parents=True, exist_ok=True)
+    failed = _analyze_all(kind, todo, workers, load_models, progress)
+    if retry := [t for t, err in failed if not is_drm(err)]:
+        log.info("retrying %d failures", len(retry))
+        failed = [f for f in failed if is_drm(f[1])] + _analyze_all(kind, retry, workers, load_models, progress)
+    return failed
+
+
+def analyze_tracks(tracks, load_models=None, progress=None):
+    """Analyze these tracks, liked or not (the set planner's). Returns the failures as [(track, error message)]."""
+    overrides, failed = load_overrides(), []
+    for kind in ("tracks", "sets"):
+        if todo := [t for t in tracks if kind_of(t, overrides) == kind]:
+            failed += _analyze_twice(kind, todo, load_models=load_models, progress=progress)
+    return failed
+
+
 def analyze(kind, sample=None, workers=4, load_models=None, progress=None):
     """Analyze all likes of one kind that aren't analyzed yet; failures are retried once (except DRM).
 
@@ -234,7 +253,6 @@ def analyze(kind, sample=None, workers=4, load_models=None, progress=None):
     if sample and sample < len(likes):
         likes = [likes[int(i)] for i in np.linspace(0, len(likes) - 1, sample)]
     out = ANALYSIS / kind
-    out.mkdir(parents=True, exist_ok=True)
     waiting = [t for t in likes if not (out / f"{t['id']}.json").exists()]
     todo = [t for t in waiting if earlier_failure(t, out) != "drm"]
     n_drm = len(waiting) - len(todo)
@@ -243,10 +261,7 @@ def analyze(kind, sample=None, workers=4, load_models=None, progress=None):
         log.info("%s: skipping %d DRM-protected ones", kind, n_drm)
     if not todo:
         return []
-    failed = _analyze_all(kind, todo, workers, load_models, progress)
-    if retry := [t for t, err in failed if not is_drm(err)]:
-        log.info("retrying %d failures", len(retry))
-        failed = [f for f in failed if is_drm(f[1])] + _analyze_all(kind, retry, workers, load_models, progress)
+    failed = _analyze_twice(kind, todo, workers, load_models, progress)
     n_drm = sum(is_drm(err) for _, err in failed)
     log.info("%s: %d analyzed, %d failed (%d DRM-protected)", kind, len(todo) - len(failed), len(failed), n_drm)
     return failed

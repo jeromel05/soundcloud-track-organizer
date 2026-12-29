@@ -1,0 +1,652 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f6f6f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#151518" media="(prefers-color-scheme: dark)">
+<title>Set planner · SoundCloud likes</title>
+<link rel="icon" href="/icon-192.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<style>
+/* same look as the report page (report_template.html) */
+:root { color-scheme: light dark;
+  --bg: #fff; --side: #f6f6f7; --panel: #fff; --fill: #f0f0f2; --fill-2: #e5e5e9; --line: #e5e5e9;
+  --ink: #131316; --muted: #5b5d66; --faint: #62646d; --mid: #b9bbc4;
+  --accent: #c23e00; --on-accent: #fff; --tint: #fff1ea; --hot: #ff5500;
+  --t-calm: #257de0; --t-groovy: #00b894; --t-crescendo: #f2a600; --t-energetic: #ec4647; --t-peak: var(--ink); --t-other: #7c7e88;
+  --shadow: 0 12px 40px rgba(15,15,25,.16), 0 2px 6px rgba(15,15,25,.08); --r: 8px; --dock: 0px; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #0f0f11; --side: #151518; --panel: #19191d; --fill: #232328; --fill-2: #303037; --line: #29292f;
+    --ink: #f3f3f5; --muted: #a9abb4; --faint: #8d8f99; --mid: #565862;
+    --accent: #ff7433; --on-accent: #1c0900; --tint: #2e1a10; --hot: #ff6a1f;
+    --t-calm: #338ced; --t-groovy: #00a888; --t-crescendo: #c49200; --t-energetic: #e2484f; --t-other: #9a9ca6;
+    --shadow: 0 16px 48px rgba(0,0,0,.6), 0 0 0 1px #29292f; }
+}
+* { box-sizing: border-box; min-width: 0; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--ink); -webkit-font-smoothing: antialiased;
+  font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif; }
+h1, h2, p, ol { margin: 0; padding: 0; }
+h1 { font-size: 17px; letter-spacing: -.01em; }
+a { color: var(--accent); text-decoration: none; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; display: block; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sub { color: var(--muted); }
+.num { font-variant-numeric: tabular-nums; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 38px; border: 1px solid var(--line); background: var(--panel);
+  padding: 0 13px; border-radius: var(--r); white-space: nowrap; font-weight: 500; }
+.btn svg { width: 16px; height: 16px; }
+.btn:hover:not(:disabled) { background: var(--fill); }
+.btn:disabled { opacity: .5; cursor: default; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+.btn.primary:hover:not(:disabled) { background: var(--accent); filter: brightness(1.08); }
+.btn.link { border: 0; background: none; color: var(--accent); padding: 0 6px; min-height: 28px; }
+.icon { width: 38px; height: 38px; display: inline-grid; place-items: center; border: 0; background: none; border-radius: var(--r); color: var(--muted); flex: none; }
+.icon:hover:not(:disabled) { background: var(--fill); color: var(--ink); }
+.icon:disabled { opacity: .35; cursor: default; }
+.field { min-height: 38px; padding: 0 12px; border-radius: var(--r); border: 1px solid var(--line); background: var(--panel); width: 100%; }
+.field::placeholder { color: var(--faint); opacity: 1; }
+
+header { background: var(--side); border-bottom: 1px solid var(--line); }
+header > div, main { max-width: 980px; margin: 0 auto; padding: 0 20px; }
+.top { display: flex; align-items: center; gap: 10px; height: 56px; }
+.top h1 { margin-right: auto; }
+.pick { display: flex; gap: 8px; align-items: center; padding-bottom: 14px; }
+.pick select { flex: 1 1 auto; max-width: 460px; font-weight: 600; }
+.pick #push { margin-left: auto; }
+main { padding-bottom: calc(60px + var(--dock)); }
+.note { background: var(--tint); border-radius: var(--r); padding: 9px 12px; font-size: 13px; margin-top: 14px; }
+.stats { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; min-height: 28px; padding-top: 16px; }
+
+/* ---- the set at a glance: BPM over the set, coloured by tag */
+#flow { position: relative; margin: 8px 0 4px; height: 118px; }
+#flow svg { width: 100%; height: 100%; overflow: visible; stroke-width: 2; }
+#flow .line { stroke: var(--mid); }
+#flow .grid { stroke: var(--line); stroke-width: 1; }
+#flow text { fill: var(--muted); stroke: none; font-size: 11px; }
+#flow .dot { stroke: var(--bg); stroke-width: 2; cursor: pointer; transition: opacity .15s; }
+#flow .none { fill: var(--bg); stroke: var(--mid); stroke-width: 1.5; }
+#flow.lit .dot:not(.on) { opacity: .16; }
+#flow .hit { fill: transparent; stroke: none; cursor: pointer; }
+#tip { position: absolute; z-index: 5; pointer-events: none; transform: translate(-50%, -100%); background: var(--ink); color: var(--bg); border-radius: 6px;
+  padding: 5px 9px; font-size: 12px; white-space: nowrap; max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 -8px 10px; }
+.legend button { border: 0; background: none; border-radius: 99px; padding: 5px 9px; font-size: 13px; color: var(--muted); display: inline-flex; gap: 7px; align-items: center; }
+.legend button:hover, .legend button.on { background: var(--fill); color: var(--ink); }
+.dotc { width: 9px; height: 9px; border-radius: 50%; background: var(--c); flex: none; }
+
+/* ---- the tracks */
+#rows { list-style: none; border-top: 1px solid var(--line); }
+.row { position: relative; display: grid; grid-template-columns: 30px 48px minmax(0, 1.25fr) minmax(0, 1fr) 86px 44px; gap: 0 12px; align-items: center;
+  border-bottom: 1px solid var(--line); background: var(--bg); padding: 7px 0; }
+.row.now { background: var(--tint); }
+.row.flash { animation: flash 1s; }
+@keyframes flash { from { background: var(--fill-2); } }
+.pos { text-align: right; color: var(--muted); font-size: 13px; }
+.art { position: relative; width: 48px; height: 48px; border: 0; padding: 0; border-radius: 6px; overflow: hidden; background: var(--fill); }
+.art img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.art svg { position: absolute; inset: 0; margin: auto; width: 22px; height: 22px; fill: #fff; stroke: none; filter: drop-shadow(0 1px 3px rgba(0,0,0,.7)); }
+.txt { cursor: pointer; }
+.txt b { display: block; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.txt .sub { font-size: 13px; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tags { display: flex; flex-wrap: wrap; gap: 5px; border: 0; background: none; padding: 6px 0; text-align: left; align-items: center; }
+.tag { display: inline-flex; align-items: center; gap: 6px; background: var(--fill); border-radius: 99px; padding: 3px 10px 3px 8px; font-size: 13px; }
+.tags .add { color: var(--faint); font-size: 13px; padding: 3px 4px; }
+.tags:hover .add { color: var(--accent); }
+.bpm { border: 0; background: none; border-radius: var(--r); padding: 5px 8px; text-align: right; line-height: 1.2; }
+.bpm:hover { background: var(--fill); }
+.bpm b { font-size: 17px; font-weight: 650; letter-spacing: -.01em; }
+.bpm small { display: block; font-size: 11.5px; color: var(--muted); }
+.bpm small.jump { color: var(--accent); font-weight: 600; }
+.grip { width: 44px; height: 48px; border: 0; background: none; border-radius: var(--r); color: var(--faint); display: grid; place-items: center; touch-action: none; cursor: grab; }
+.grip:hover { background: var(--fill); color: var(--ink); }
+.grip svg { fill: currentColor; stroke: none; }
+.dragging { user-select: none; -webkit-user-select: none; cursor: grabbing; }
+.dragging .row { transition: transform .16s; }
+.dragging .row.lift { transition: none; z-index: 3; box-shadow: var(--shadow); border-radius: var(--r); border-color: transparent; background: var(--panel); }
+.edit { grid-column: 1 / -1; display: grid; gap: 14px; padding: 14px 0 12px 42px; }
+.edit .line { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; }
+.edit .line > span:first-child { flex: 0 0 44px; color: var(--muted); font-size: 13px; }
+.chip { display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--line); background: var(--panel); border-radius: 99px; padding: 6px 12px 6px 10px; }
+.chip:hover { background: var(--fill); }
+.chip.on { background: var(--fill-2); border-color: var(--ink); font-weight: 600; }
+.edit input { width: 120px; min-height: 34px; }
+.edit input[name=bpm] { width: 78px; }
+.edit .btn { min-height: 34px; }
+
+.empty { max-width: 460px; margin: 12vh auto 0; text-align: center; display: grid; gap: 12px; justify-items: center; }
+.empty h2 { font-size: 20px; letter-spacing: -.01em; }
+#dock { position: fixed; z-index: 6; left: 0; right: 0; bottom: 0; height: var(--dock); display: flex; align-items: center; background: var(--panel); border-top: 1px solid var(--line); }
+#player { flex: 1; width: 100%; height: 100%; border: 0; color-scheme: light; }
+.dctl { display: flex; padding: 0 6px; }
+#toast { position: fixed; z-index: 9; left: 50%; bottom: calc(24px + var(--dock)); transform: translateX(-50%); width: max-content; max-width: min(520px, 92vw); background: var(--ink);
+  color: var(--bg); padding: 12px 18px; border-radius: 10px; box-shadow: var(--shadow); font-weight: 500; }
+dialog { border: 0; border-radius: 14px; padding: 24px; width: min(480px, 94vw); background: var(--panel); color: var(--ink); box-shadow: var(--shadow); }
+dialog::backdrop { background: rgba(10,10,14,.5); }
+dialog h2 { font-size: 18px; letter-spacing: -.01em; margin-bottom: 6px; }
+dialog p { color: var(--muted); }
+dialog ol { margin: 14px 0 0 20px; display: grid; gap: 8px; }
+dialog kbd { font: inherit; font-weight: 600; background: var(--fill); border-radius: 4px; padding: 1px 6px; }
+dialog .field { margin-top: 14px; }
+dialog .acts { display: flex; flex-direction: row-reverse; gap: 8px; margin-top: 20px; }
+#own { display: grid; gap: 2px; margin: 14px -10px 0; max-height: 34vh; overflow-y: auto; }
+#own button { display: flex; justify-content: space-between; gap: 12px; border: 0; background: none; padding: 9px 10px; border-radius: var(--r); text-align: left; }
+#own button:hover { background: var(--fill); }
+
+@media (max-width: 640px) {
+  header > div, main { padding-inline: 14px; }
+  .field { font-size: 16px; }
+  .pick { flex-wrap: wrap; }
+  .pick select { flex: 1 0 calc(100% - 100px); max-width: none; }
+  .pick #push { flex: 1; margin: 0; }
+  .legend { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -14px 6px; padding: 0 6px; }
+  .legend button { flex: none; }
+  .row { grid-template-columns: 22px 48px minmax(0, 1fr) auto 44px; gap: 0 9px; padding: 8px 0; margin: 0 -6px 0 -4px; }
+  .tags { grid-column: 3 / 5; grid-row: 2; padding: 4px 0 2px; }
+  .bpm { padding-inline: 2px; }
+  .grip { grid-column: 5; grid-row: 1 / 3; height: 100%; min-height: 56px; }
+  .edit { padding-left: 4px; }
+  .chip { padding: 8px 14px 8px 11px; }
+  .edit .btn, .edit input { min-height: 40px; }
+  .edit .line > span:first-child { flex-basis: 100%; margin-bottom: -4px; }
+}
+@media (hover: none) { #push { display: none; } }
+@media (hover: hover) { #later { display: none; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+</style>
+</head>
+<body>
+<svg hidden><defs>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24"><path d="M8 5 4 9l4 4M4 9h10a6 6 0 0 1 0 12h-3"/></symbol>
+  <symbol id="i-sync" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.3-4L3.5 9.500M3.500 4.500v5h5M4 13a8 8 0 0 0 14.300 4l2.200-2.500M20.500 19.500v-5h-5"/></symbol>
+  <symbol id="i-bin" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6.500 7l1 13h9l1-13M10 11v5M14 11v5"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.200v13.600a1 1 0 0 0 1.500.8l11-6.800a1 1 0 0 0 0-1.600l-11-6.800A1 1 0 0 0 8 5.200Z"/></symbol>
+  <symbol id="i-grip" viewBox="0 0 24 24"><circle cx="9" cy="6" r="1.700"/><circle cx="15" cy="6" r="1.700"/><circle cx="9" cy="12" r="1.700"/><circle cx="15" cy="12" r="1.700"/><circle cx="9" cy="18" r="1.700"/><circle cx="15" cy="18" r="1.700"/></symbol>
+</defs></svg>
+<header>
+  <div class="top"><a class="icon" href="/report_tracks.html" title="Back to your likes" aria-label="Back to your likes"><svg><use href="#i-back"/></svg></a>
+    <h1>Set planner</h1>
+    <button class="icon" id="undo" title="Undo the last move (Ctrl+Z)" aria-label="Undo the last move" disabled><svg><use href="#i-undo"/></svg></button>
+    <button class="btn" id="add"><svg><use href="#i-plus"/></svg>Add playlist</button></div>
+  <div class="pick" id="pick" hidden><select class="field" id="which" aria-label="Playlist"></select>
+    <button class="icon" id="update" title="Update: read this playlist from SoundCloud again. Your order, tags and BPMs stay" aria-label="Update from SoundCloud"><svg><use href="#i-sync"/></svg></button>
+    <button class="icon" id="remove" title="Remove from the planner (not from SoundCloud)" aria-label="Remove from the planner"><svg><use href="#i-bin"/></svg></button>
+    <button class="btn primary" id="push"></button></div>
+</header>
+<main>
+  <p class="note" id="off" role="status" hidden></p>
+  <div id="plan" hidden>
+    <div class="stats"><span class="num" id="sum"></span><span class="sub" id="job" role="status"></span><button class="btn link" id="find" hidden></button>
+      <span class="sub" id="later" hidden>Order not on SoundCloud yet: that last step needs a computer.</span></div>
+    <div id="flow"></div>
+    <div class="legend" id="legend"></div>
+    <ol id="rows"></ol>
+  </div>
+  <div class="empty" id="empty" hidden><h2>Plan a DJ set</h2>
+    <p class="sub">Add one of your SoundCloud playlists, drag its tracks into order, and tag them: calm, crescendo, energetic… Nothing changes on SoundCloud until you say so.</p>
+    <button class="btn primary" id="add2"><svg><use href="#i-plus"/></svg>Add playlist</button></div>
+</main>
+<div id="dock" hidden><iframe id="player" title="SoundCloud player" allow="autoplay"></iframe>
+  <div class="dctl"><button class="icon" data-dock="-1" title="Previous in the set" aria-label="Previous in the set"><svg><use href="#i-back"/></svg></button>
+    <button class="icon" data-dock="1" title="Next in the set" aria-label="Next in the set"><svg><use href="#i-next"/></svg></button>
+    <button class="icon" data-dock="x" title="Close the player" aria-label="Close the player"><svg><use href="#i-x"/></svg></button></div></div>
+<div id="toast" role="status" hidden></div>
+<dialog id="dadd"><form><h2>Add a playlist</h2><p>Paste its link. For a private playlist, use the link from SoundCloud’s Share button.</p>
+  <input class="field" name="link" type="text" inputmode="url" autocomplete="off" placeholder="https://soundcloud.com/you/sets/…" aria-label="Playlist link" required>
+  <div id="own"></div>
+  <div class="acts"><button class="btn primary">Add</button><button class="btn" type="button" data-close>Cancel</button></div></form></dialog>
+<dialog id="dpush"><h2>Put this order on SoundCloud</h2><p id="pushwhy"></p><div id="pushhow"></div>
+  <div class="acts"><button class="btn primary" id="copy">Copy script</button><button class="btn" id="check">I ran it: check</button><button class="btn" type="button" data-close>Close</button></div></dialog>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const use = id => `<svg aria-hidden="true"><use href="#i-${id}"/></svg>`;
+const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+let toastTimer;
+function toast(text) { $("#toast").textContent = text; $("#toast").hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => $("#toast").hidden = true, 7000); }
+
+// ---- what's kept on this device, so the planner also works while your computer is off
+const PLAN = "sctag-plan", OUTBOX = "sctag-plan-outbox", SHOWN = "sctag-plan-shown";
+const inPage = {};  // what the browser couldn't store
+const kept = key => { if (key in inPage) return inPage[key]; try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } };
+function keep(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); delete inPage[key]; } catch { inPage[key] = value; } }
+
+let V = kept(PLAN) || { tags: [], playlists: [], tracks: {} };  // the plan, with your changes in it
+let shown = kept(SHOWN), open = null, now = null, lit = null, job = { state: "idle" };
+const undo = [];  // [playlist id, order before]
+const pl = () => V.playlists.find(p => p.id === shown);
+const T = id => V.tracks[id] || { id, title: "Unknown track" };
+const bpmOf = t => t.my_bpm ?? t.bpm ?? null;
+const tagsOf = t => t.tags || [];
+const round = b => Math.round(b * 10) / 10;
+
+// ---- your computer (`sctag serve`). Changes wait in the outbox until it has them: {key: {action, id, ..., n}}
+class Offline extends Error {}
+let connected = null, retry = 0, flushing = null, count = 0;
+async function api(path, { post, wait = 10000 } = {}) {
+  let res = null, text = null;
+  try {
+    res = await fetch(path, { ...(post && { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(post) }), signal: AbortSignal.timeout(wait) });
+    text = await res.text();
+  } catch {}
+  // 502-504: Tailscale answers, sctag serve doesn't; 403, 404: something else does, or the address isn't allowed (any more)
+  if (text === null || [403, 404, 502, 503, 504].includes(res.status)) { setConnected(false); throw new Offline("Your computer can’t be reached."); }
+  if (!res.ok) throw new Error(text || `HTTP ${res.status}`);
+  return { text, res };
+}
+const getJson = async (path, options) => JSON.parse((await api(path, options)).text);
+const outbox = () => kept(OUTBOX) || {};
+function setConnected(yes) {
+  connected = yes;
+  clearTimeout(retry);
+  if (!yes) retry = setTimeout(connect, 20000);
+  showState();
+}
+function overlay(view) {  // your changes that are still waiting, on top of what your computer has
+  for (const { action, id, n, ...body } of Object.values(outbox())) {
+    if (action === "track") { if (view.tracks[id]) Object.assign(view.tracks[id], body); }
+    else { const p = view.playlists.find(p => p.id === id); if (p) p.order = inOrder(body.order, p.order); }
+  }
+  return view;
+}
+const inOrder = (order, ids) => [...new Set([...order.filter(i => ids.includes(i)), ...ids])];
+function learn(view) {
+  job = view.job || job;
+  const before = JSON.stringify(V);
+  V = overlay({ tags: view.tags, playlists: view.playlists, tracks: view.tracks });
+  keep(PLAN, V);
+  if (JSON.stringify(V) !== before) render(); else showState();
+}
+function change(action, id, body) {
+  const box = outbox(), key = `${action}:${id}`;
+  box[key] = { ...box[key], action, id, ...body, n: `${Date.now()}.${++count}` };
+  keep(OUTBOX, box); keep(PLAN, V);
+  render();
+  flush();
+}
+const flush = () => flushing ??= sendAll().catch(e => e instanceof Offline || console.error(e)).finally(() => { flushing = null; showState(); });
+async function sendAll() {
+  let last = null;
+  for (let entry; connected !== false && (entry = Object.entries(outbox())[0]);) {
+    const [key, { n, ...body }] = entry;
+    try { last = await getJson("/api/plan", { post: body, wait: 15000 }); } catch (e) {
+      if (e instanceof Offline) throw e;
+      toast(`Not saved: ${e.message}`);
+      last = null;
+    }
+    const box = outbox();
+    if (box[key]?.n === n) { delete box[key]; keep(OUTBOX, box); }  // unless you changed it again meanwhile
+    if (!last) last = await getJson("/api/plan");
+  }
+  if (last) learn(last);
+}
+// when the page opens, comes back into view or finds your computer again
+let connecting = null;
+const connect = () => connecting ??= sync().catch(e => e instanceof Offline || console.error(e)).finally(() => connecting = null);
+async function sync() {
+  const view = await getJson("/api/plan", { wait: 5000 });
+  setConnected(true);
+  if (!drag) learn(view);
+  await flush();
+  watchJob();
+  await saveApp();
+}
+document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && connect());
+addEventListener("online", connect);
+const APP = !/^(localhost|127\.\d+\.\d+\.\d+|\[::1\])$/.test(location.hostname) && !!navigator.serviceWorker;
+async function saveApp() {  // this page, for when your computer is off (see sw.js)
+  if (!APP) return;
+  await navigator.serviceWorker.register("/sw.js");
+  const { res, text } = await api("/planner.html", { wait: 60000 });
+  await (await caches.open("sctag-pages")).put("/planner.html", new Response(text, { headers: { "Content-Type": res.headers.get("Content-Type") } }));
+}
+
+// ---- showing the set
+const COLOURS = ["calm", "groovy", "crescendo", "energetic", "peak"];
+const colour = g => `--c: var(--t-${COLOURS.includes(g) ? g : "other"})`;
+const mainTag = t => tagsOf(t).find(g => COLOURS.includes(g)) || tagsOf(t)[0];
+const clock = s => { const m = Math.floor(s / 60); return `${m}:${String(Math.round(s % 60) % 60).padStart(2, "0")}`; };
+const length = t => t.full_duration_s || t.duration_s || 0;
+const allTags = () => [...new Set([...V.tags, ...Object.values(V.tracks).flatMap(tagsOf)])];
+// how far apart two tempos are for mixing, in %: half and double time count as the same
+const apart = (a, b) => Math.min(...[.5, 1, 2].map(x => Math.abs(a * x / b - 1))) * 100;
+
+function bpmHtml(t, prev) {
+  const b = bpmOf(t), p = prev && bpmOf(prev);
+  if (b == null) return `<b class="sub">–</b><small>${t.pending === "drm" || t.pending === "failed" || t.gone ? "type it" : "BPM"}</small>`;
+  const d = p == null ? 0 : Math.round(b) - Math.round(p);
+  return `<b class="num">${Math.round(b)}</b><small class="num${p != null && apart(p, b) > 6 ? " jump" : ""}">${d ? `${d > 0 ? "+" : "−"}${Math.abs(d)}` : p == null ? "BPM" : "="}</small>`;
+}
+function rowHtml(id, i, order) {
+  const t = T(id), cover = /^https:/.test(t.artwork_url || "") ? t.artwork_url.replace("-large.", "-t300x300.") : null;
+  return `<li class="row${id === now ? " now" : ""}" data-id="${id}">
+    <span class="pos num">${i + 1}</span>
+    <button class="art" data-act="play" aria-label="Play ${esc(t.title)}"${t.gone ? " disabled" : ""}>${cover ? `<img loading="lazy" draggable="false" src="${esc(cover)}" alt="" onerror="this.remove()">` : ""}${t.gone ? "" : use("play")}</button>
+    <div class="txt" data-act="edit"><b title="${esc(t.title)}">${esc(t.title)}</b><span class="sub num">${esc([t.artist, length(t) && clock(length(t))].filter(Boolean).join(" · "))}</span></div>
+    <button class="tags" data-act="edit" aria-expanded="${id === open}" aria-label="Tags of ${esc(t.title)}">${tagsOf(t).map(g => `<span class="tag"><i class="dotc" style="${colour(g)}"></i>${esc(g)}</span>`).join("") || `<span class="add">+ tag</span>`}</button>
+    <button class="bpm" data-act="edit" title="BPM, and the step from the track before">${bpmHtml(t, i ? T(order[i - 1]) : null)}</button>
+    <button class="grip" title="Drag to move (or arrow keys)" aria-label="Move ${esc(t.title)}, position ${i + 1} of ${order.length}">${use("grip")}</button>
+    ${id === open ? editHtml(t, i, order.length) : ""}</li>`;
+}
+function editHtml(t, i, n) {
+  const b = bpmOf(t);
+  return `<div class="edit">
+    <div class="line"><span>Tags</span>${allTags().map(g => `<button class="chip${tagsOf(t).includes(g) ? " on" : ""}" data-tag="${esc(g)}" aria-pressed="${tagsOf(t).includes(g)}"><i class="dotc" style="${colour(g)}"></i>${esc(g)}</button>`).join("")}
+      <input class="field" name="tag" placeholder="New tag…" maxlength="40" aria-label="New tag" autocomplete="off" enterkeyhint="done"></div>
+    <div class="line"><span>BPM</span><input class="field num" name="bpm" inputmode="decimal" value="${b == null ? "" : round(b)}" aria-label="BPM" autocomplete="off" enterkeyhint="done">
+      <button class="btn" data-bpm="half"${b == null ? " disabled" : ""}>½ half</button><button class="btn" data-bpm="double"${b == null ? " disabled" : ""}>×2 double</button>
+      ${t.my_bpm != null && t.bpm != null ? `<button class="btn link" data-bpm="reset">Back to measured (${Math.round(t.bpm)})</button>` : ""}</div>
+    <div class="line"><span>Move</span><button class="btn" data-to="0"${i ? "" : " disabled"}>To the start</button><button class="btn" data-to="${n - 1}"${i < n - 1 ? "" : " disabled"}>To the end</button>
+      <input class="field num" name="pos" inputmode="numeric" style="width:92px" placeholder="Position" aria-label="Move to position" autocomplete="off" enterkeyhint="done">
+      ${/^https:/.test(t.url || "") ? `<a class="btn link" href="${esc(t.url)}" target="_blank" rel="noopener">Open on SoundCloud</a>` : ""}</div></div>`;
+}
+function render() {
+  if (drag) return;
+  if (!pl()) shown = V.playlists[0]?.id ?? null;
+  const p = pl(), typing = document.activeElement?.closest?.(".edit input") && document.activeElement;
+  const back = focusKey();
+  $("#empty").hidden = !!p; $("#pick").hidden = $("#plan").hidden = !p;
+  if (p) {
+    $("#which").innerHTML = V.playlists.map(x => `<option value="${esc(x.id)}"${x.id === shown ? " selected" : ""}>${esc(x.title)}</option>`).join("");
+    const bpms = p.order.map(i => bpmOf(T(i))).filter(b => b != null).map(Math.round), secs = p.order.reduce((s, i) => s + length(T(i)), 0);
+    const h = Math.floor(secs / 3600), m = Math.round(secs % 3600 / 60);
+    $("#sum").textContent = [plural(p.order.length, "track"), h ? `${h} h ${m} min` : `${m} min`,
+      bpms.length && (Math.min(...bpms) === Math.max(...bpms) ? `${bpms[0]} BPM` : `${Math.min(...bpms)}–${Math.max(...bpms)} BPM`)].filter(Boolean).join(" · ");
+    const typed = typing && { name: typing.name, value: typing.value, id: open };
+    $("#rows").innerHTML = p.order.map((id, i) => rowHtml(id, i, p.order)).join("");
+    if (typed && typed.id === open) { const f = $(`.edit input[name=${typed.name}]`); if (f) { f.value = typed.value; f.focus(); } } else back?.();
+    drawFlow(p);
+  }
+  showState();
+}
+function focusKey() {  // the row is drawn again: put the focus back where it was
+  const el = document.activeElement, id = el?.closest?.(".row")?.dataset.id;
+  if (!id) return null;
+  const s = el.matches(".grip") ? ".grip" : el.dataset.tag != null ? `[data-tag="${CSS.escape(el.dataset.tag)}"]` : el.dataset.bpm ? `[data-bpm=${el.dataset.bpm}]` : el.dataset.act ? `.${el.classList[0]}` : null;
+  return () => s && $(`.row[data-id="${id}"] ${s}`)?.focus({ preventScroll: true });
+}
+function showState() {
+  const p = pl(), n = Object.keys(outbox()).length, busy = job.state === "running", off = connected === false;
+  $("#off").hidden = !off;
+  $("#off").textContent = `Your computer can’t be reached. You can keep planning${n ? `: ${plural(n, "change")} will be saved when it’s back` : ""}.`;
+  $("#undo").disabled = !undo.length;
+  $("#add").disabled = $("#add2").disabled = $("#update").disabled = $("#remove").disabled = off;
+  if (!p) return;
+  const same = JSON.stringify(p.order) === JSON.stringify(p.source);
+  $("#later").hidden = same;
+  $("#push").disabled = off || same;
+  $("#push").textContent = same ? "Same order as SoundCloud" : "Put order on SoundCloud";
+  const unknown = p.order.map(T).filter(t => !t.gone && bpmOf(t) == null && (t.pending === "queued" || t.pending === "failed")).length;
+  $("#find").hidden = busy || !unknown || off;
+  $("#find").textContent = `Measure the BPM of ${plural(unknown, "track")}`;
+  $("#job").textContent = !busy || off ? "" : job.step === "setplan" ? `Measuring BPMs${job.total ? ` ${job.done}/${job.total}` : "…"}` : "Your computer is analyzing new likes…";
+}
+
+// ---- BPM over the set: a dot per track, in your order; without a BPM it's an empty dot at the bottom
+function drawFlow(p) {
+  const box = $("#flow"), W = Math.max(280, box.clientWidth), H = 118, L = 30, R = 8, top = 12, bottom = 96;
+  const ts = p.order.map(T), known = ts.map(bpmOf).filter(b => b != null);
+  box.hidden = $("#legend").hidden = !ts.length;
+  let lo = Math.floor((Math.min(...known) - 2) / 10) * 10, hi = Math.ceil((Math.max(...known) + 2) / 10) * 10;
+  if (!known.length) [lo, hi] = [100, 140];
+  const step = (W - L - R) / Math.max(1, ts.length), x = i => L + step * (i + .5), y = b => bottom - (b - lo) / (hi - lo) * (bottom - top), r = Math.max(3.5, Math.min(6, step * .42));
+  let d = "", gap = true;
+  ts.forEach((t, i) => { const b = bpmOf(t); if (b == null) { gap = true; return; } d += `${gap ? "M" : "L"}${x(i).toFixed(1)} ${y(b).toFixed(1)}`; gap = false; });
+  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="BPM of each track in the set, coloured by tag. The list below has the same numbers.">
+    ${[lo, (lo + hi) / 2, hi].map(b => `<path class="grid" d="M${L} ${y(b)}H${W - R}"/><text x="${L - 7}" y="${y(b) + 4}" text-anchor="end">${Math.round(b)}</text>`).join("")}
+    <path class="line" d="${d}"/>
+    ${ts.map((t, i) => { const b = bpmOf(t), g = mainTag(t); return `<circle class="dot${b == null ? " none" : ""}${tagsOf(t).includes(lit) ? " on" : ""}" cx="${x(i)}" cy="${b == null ? H - 7 : y(b)}" r="${r}" ${b == null ? "" : `style="${g ? colour(g) : "--c: var(--mid)"}; fill: var(--c)"`}/>`; }).join("")}
+    ${ts.map((t, i) => `<rect class="hit" data-i="${i}" x="${x(i) - step / 2}" y="0" width="${step}" height="${H}"/>`).join("")}</svg><div id="tip" hidden></div>`;
+  box.classList.toggle("lit", !!lit);
+  box.onpointermove = e => {
+    const i = e.target.dataset?.i, tip = $("#tip");
+    if (i == null) return tip.hidden = true;
+    const t = ts[i], b = bpmOf(t);
+    tip.textContent = `${+i + 1}. ${t.title} · ${b == null ? "no BPM" : `${Math.round(b)} BPM`}${tagsOf(t).length ? ` · ${tagsOf(t).join(", ")}` : ""}`;
+    tip.hidden = false;
+    const half = tip.offsetWidth / 2, k = box.clientWidth / W;
+    tip.style.left = `${Math.max(half, Math.min(box.clientWidth - half, x(+i) * k))}px`; tip.style.top = `${(b == null ? H - 7 : y(b)) - 12}px`;
+  };
+  box.onpointerleave = () => $("#tip").hidden = true;
+  box.onclick = e => { const i = e.target.dataset?.i; if (i != null) reveal(p.order[i], "center"); };
+  const used = allTags().filter(g => ts.some(t => tagsOf(t).includes(g)));
+  if (lit && !used.includes(lit)) lit = null;
+  $("#legend").innerHTML = used.map(g => `<button data-lit="${esc(g)}" class="${g === lit ? "on" : ""}" aria-pressed="${g === lit}" title="Show where they are"><i class="dotc" style="${colour(g)}"></i>${esc(g)} <span class="num">${ts.filter(t => tagsOf(t).includes(g)).length}</span></button>`).join("");
+}
+$("#legend").onclick = e => { const g = e.target.closest("[data-lit]")?.dataset.lit; if (g == null) return; lit = lit === g ? null : g; drawFlow(pl()); };
+let sized = innerWidth;
+addEventListener("resize", () => { if (innerWidth !== sized && pl() && !drag) { sized = innerWidth; drawFlow(pl()); } });
+const rowOf = id => $(`.row[data-id="${id}"]`);
+function reveal(id, block = "nearest") {
+  const row = rowOf(id); if (!row) return;
+  row.scrollIntoView({ block, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  row.classList.remove("flash"); void row.offsetWidth; row.classList.add("flash");
+}
+
+// ---- moving tracks
+function reorder(order, before = pl().order) {
+  if (JSON.stringify(order) === JSON.stringify(before)) return render();
+  undo.push([shown, before]);
+  pl().order = order;
+  change("order", shown, { order });
+}
+function moveTo(id, to) {
+  const order = pl().order.filter(i => i !== id);
+  order.splice(Math.max(0, Math.min(order.length, to)), 0, id);
+  reorder(order);
+}
+function undoMove() {
+  const [id, order] = undo.pop() || []; if (!id) return;
+  const p = V.playlists.find(p => p.id === id); if (!p) return showState();
+  shown = id; keep(SHOWN, shown);
+  p.order = inOrder(order, p.order);
+  change("order", id, { order: p.order });
+}
+$("#undo").onclick = undoMove;
+
+// Drag a row by its handle (touch), or by any part of it (mouse). The others make room; the list scrolls at the edges.
+let drag = null, swallow = false;
+$("#rows").addEventListener("pointerdown", e => {
+  const row = e.target.closest(".row"), grip = e.target.closest(".grip");
+  if (!row || drag || e.button || !e.isPrimary || e.target.closest(".edit") || (!grip && e.pointerType !== "mouse")) return;
+  swallow = false;
+  drag = { row, id: e.pointerId, y0: e.clientY + scrollY, y: e.clientY, on: false };
+  if (grip && e.pointerType !== "mouse") lift();
+});
+function lift() {
+  $(".edit")?.remove(); open = null;
+  const rows = [...document.querySelectorAll(".row")];
+  Object.assign(drag, { on: true, rows, from: rows.indexOf(drag.row), to: rows.indexOf(drag.row),
+    box: rows.map(r => { const b = r.getBoundingClientRect(); return { top: b.top + scrollY, h: b.height }; }) });
+  document.body.classList.add("dragging"); drag.row.classList.add("lift");
+  navigator.vibrate?.(12);
+  drag.frame = requestAnimationFrame(scrollAtEdge);
+}
+function follow() {
+  const { rows, box, from, row } = drag, dy = drag.y + scrollY - drag.y0, me = box[from];
+  row.style.transform = `translateY(${dy}px)`;
+  const edgeTop = me.top + dy, edgeBottom = edgeTop + me.h;
+  let to = from;
+  box.forEach((b, i) => {
+    const mid = b.top + b.h / 2, shift = i < from && edgeTop < mid ? me.h : i > from && edgeBottom > mid ? -me.h : 0;
+    if (i !== from) { rows[i].style.transform = shift ? `translateY(${shift}px)` : ""; rows[i].querySelector(".pos").textContent = i + 1 + Math.sign(shift); }
+    if (shift) to -= Math.sign(shift);
+  });
+  drag.to = to; row.querySelector(".pos").textContent = to + 1;
+}
+function scrollAtEdge() {
+  if (!drag?.on) return;
+  const floor = innerHeight - ($("#dock").offsetHeight || 0), zone = 90;
+  const v = drag.y < zone ? (drag.y - zone) / 5 : drag.y > floor - zone ? (drag.y - floor + zone) / 5 : 0;
+  if (v) { scrollBy(0, Math.max(-22, Math.min(22, v))); follow(); }
+  drag.frame = requestAnimationFrame(scrollAtEdge);
+}
+addEventListener("pointermove", e => {
+  if (!drag || e.pointerId !== drag.id) return;
+  drag.y = e.clientY;
+  if (!drag.on && Math.abs(drag.y + scrollY - drag.y0) > 5) lift();
+  if (drag.on) { follow(); e.preventDefault(); }
+}, { passive: false });
+function drop(keepIt) {
+  const d = drag; drag = null;
+  if (!d?.on) return;
+  cancelAnimationFrame(d.frame);
+  document.body.classList.remove("dragging"); d.row.classList.remove("lift");
+  d.rows.forEach(r => r.style.transform = "");
+  swallow = true; setTimeout(() => swallow = false, 50);  // the click that follows a mouse drag
+  if (keepIt && d.to !== d.from) { const id = +d.row.dataset.id; moveTo(id, d.to); rowOf(id)?.classList.add("flash"); } else render();
+}
+addEventListener("pointerup", e => drag && e.pointerId === drag.id && drop(true));
+addEventListener("pointercancel", e => drag && e.pointerId === drag.id && drop(false));
+$("#rows").addEventListener("dragstart", e => e.preventDefault());
+$("#rows").addEventListener("contextmenu", e => e.target.closest(".grip") && e.preventDefault());
+
+// ---- tags and BPM
+function setTags(t, tags) { t.tags = tags; change("track", t.id, { tags }); }
+function setBpm(t, my_bpm) { t.my_bpm = my_bpm; change("track", t.id, { my_bpm }); }
+$("#rows").addEventListener("click", e => {
+  if (swallow) return swallow = false;
+  const row = e.target.closest(".row"); if (!row) return;
+  const id = +row.dataset.id, t = T(id), b = e.target.closest("button, [data-act]"), was = tagsOf(t);
+  if (!b) return;
+  const { act, tag, bpm, to } = b.dataset;
+  if (act === "play") return play(id);
+  if (act === "edit") { open = open === id ? null : id; render(); return open && rowOf(id).scrollIntoView({ block: "nearest" }); }
+  if (tag != null) return setTags(t, was.includes(tag) ? was.filter(g => g !== tag) : [...was, tag]);
+  if (bpm) return setBpm(t, bpm === "reset" ? null : round(bpmOf(t) * (bpm === "half" ? .5 : 2)));
+  if (to != null) { moveTo(id, +to); reveal(id, "center"); }
+});
+$("#rows").addEventListener("change", e => {
+  const f = e.target, row = f.closest(".row"); if (!row) return;
+  const id = +row.dataset.id, t = T(id), v = f.value.trim();
+  if (f.name === "tag") { f.value = ""; const g = v.toLowerCase(); if (g && !tagsOf(t).includes(g)) setTags(t, [...tagsOf(t), g]); }
+  if (f.name === "bpm") {
+    const n = v ? +v.replace(",", ".") : null;
+    if (n !== null && !(n >= 20 && n <= 400)) { toast("A BPM is a number from 20 to 400."); f.value = bpmOf(t) ?? ""; return; }
+    if (n !== (t.my_bpm ?? null) && !(n !== null && t.my_bpm == null && n === round(t.bpm ?? -1))) setBpm(t, n);
+  }
+  if (f.name === "pos") { f.value = ""; if (+v >= 1) { moveTo(id, Math.round(+v) - 1); reveal(id, "center"); } }
+});
+$("#rows").addEventListener("keydown", e => {
+  if (e.key === "Enter" && e.target.matches("input")) { e.preventDefault(); return e.target.dispatchEvent(new Event("change", { bubbles: true })); }
+  if (!e.target.matches(".grip") || !["ArrowUp", "ArrowDown"].includes(e.key)) return;
+  e.preventDefault();
+  const id = +e.target.closest(".row").dataset.id;
+  moveTo(id, pl().order.indexOf(id) + (e.key === "ArrowUp" ? -1 : 1));
+  rowOf(id)?.scrollIntoView({ block: "nearest" });
+});
+addEventListener("keydown", e => {
+  if (e.key === "Escape" && drag) return drop(false);
+  if (e.key === "Escape" && open && !$("dialog[open]")) { open = null; return render(); }
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z" && !e.target.matches("input")) { e.preventDefault(); undoMove(); }
+});
+
+// ---- the player
+function play(id) {
+  const t = T(id); if (!t.url) return;
+  now = id;
+  $("#dock").hidden = false;
+  document.documentElement.style.setProperty("--dock", "122px");
+  const player = $("#player").cloneNode();  // a new frame each time, so "back" doesn't go through the tracks you played
+  player.src = `https://w.soundcloud.com/player/?url=${encodeURIComponent(t.url)}&auto_play=true&visual=false&show_comments=false&hide_related=true&color=%23ff5500`;
+  $("#player").replaceWith(player);
+  document.querySelectorAll(".row").forEach(r => r.classList.toggle("now", +r.dataset.id === now));
+}
+$("#dock").onclick = e => {
+  const b = e.target.closest("[data-dock]")?.dataset.dock; if (!b) return;
+  if (b === "x") {
+    now = null; $("#player").removeAttribute("src"); $("#dock").hidden = true; document.documentElement.style.setProperty("--dock", "0px");
+    return document.querySelectorAll(".row.now").forEach(r => r.classList.remove("now"));
+  }
+  const order = (pl()?.order || []).filter(i => !T(i).gone), next = order[order.indexOf(now) + +b];
+  if (next) { play(next); reveal(next); }
+};
+
+// ---- playlists
+document.querySelectorAll("[data-close]").forEach(b => b.onclick = () => b.closest("dialog").close());
+$("#which").onchange = e => { shown = e.target.value; open = null; lit = null; keep(SHOWN, shown); render(); scrollTo(0, 0); };
+async function ask(b, body, wait = 90000) {  // something only your computer can do
+  b.disabled = true;
+  try { await flush(); const view = await getJson("/api/plan", { post: body, wait }); learn(view); return view; }
+  catch (e) { toast(e.message[0].toUpperCase() + e.message.slice(1)); return null; }
+  finally { b.disabled = false; showState(); }
+}
+$("#add").onclick = $("#add2").onclick = async () => {
+  $("#dadd form").reset(); $("#own").innerHTML = ""; $("#dadd").showModal();
+  try {
+    const have = V.playlists.map(p => p.url), own = (await getJson("/api/plan/own", { wait: 30000 })).filter(p => !have.includes(p.url));
+    $("#own").innerHTML = own.length ? `<p style="padding:0 10px 4px">Or pick one of your public playlists:</p>${own.map(p => `<button type="button" data-url="${esc(p.url)}"><span>${esc(p.title)}</span><span class="sub num">${p.n ?? ""}</span></button>`).join("")}` : "";
+  } catch {}  // the link still works
+};
+async function addPlaylist(link) {
+  const b = $("#dadd .primary"); b.textContent = "Adding…";
+  const view = await ask(b, { action: "add", link });
+  b.textContent = "Add";
+  if (!view) return;
+  shown = view.added; open = null; keep(SHOWN, shown); $("#dadd").close(); render();
+}
+$("#own").onclick = e => { const u = e.target.closest("[data-url]")?.dataset.url; if (u) { $("#dadd [name=link]").value = u; addPlaylist(u); } };
+$("#dadd form").onsubmit = e => { e.preventDefault(); if (!$("#dadd .primary").disabled) addPlaylist(e.target.link.value); };
+$("#update").onclick = async () => {
+  const had = pl().order.length, view = await ask($("#update"), { action: "update", id: shown }), d = view && pl().order.length - had;
+  if (view) toast(d > 0 ? `${plural(d, "new track")}, at the end of your order.` : d < 0 ? `${plural(-d, "track")} fewer on SoundCloud.` : "Up to date with SoundCloud.");
+};
+$("#remove").onclick = async () => {
+  if (confirm(`Remove “${pl().title}” from the planner? Your order of it is lost; the playlist on SoundCloud stays as it is.`)) await ask($("#remove"), { action: "remove", id: shown });
+};
+$("#find").onclick = async () => { if (await ask($("#find"), { action: "analyze", id: shown })) watchJob(true); };
+let jobTimer = 0;
+async function watchJob(started = false) {
+  clearTimeout(jobTimer);
+  if (job.state === "running") {
+    jobTimer = setTimeout(async () => {
+      try { const view = await getJson("/api/plan"); if (!drag) learn(view); else job = view.job; watchJob(true); } catch {}
+    }, 2000);
+  } else if (started && job.step === "setplan") {
+    if (job.state === "failed") toast(`Measuring the BPMs failed: ${job.error}. The terminal has the details.`);
+    else if (job.failed) toast(`${plural(job.failed, "track")} couldn’t be measured: tap the BPM to type it yourself.`);
+  }
+}
+
+// ---- putting the order on SoundCloud
+let script = null;
+$("#push").onclick = async () => {
+  script = null;
+  const mac = /Mac/.test(navigator.platform);
+  $("#pushwhy").textContent = "SoundCloud only lets its own website change a playlist, so a small script does it there. It can only change the order of this playlist, and asks first.";
+  $("#pushhow").innerHTML = `<ol><li>Press <b>Copy script</b>.</li><li>Open <a href="${esc(pl().url)}" target="_blank" rel="noopener">your playlist on SoundCloud</a>, logged in.</li>
+    <li>Press <kbd>${mac ? "Cmd+Option+J" : "Ctrl+Shift+J"}</kbd> in Chrome, or <kbd>${mac ? "Cmd+Option+K" : "Ctrl+Shift+K"}</kbd> in Firefox, to open the console.</li>
+    <li>Paste, press Enter, and confirm. The first time, the browser asks you to type <b>allow pasting</b>.</li></ol>`;
+  $("#copy").disabled = true; $("#copy").textContent = "Copy script";
+  $("#dpush").showModal();
+  try {
+    await flush();
+    if (Object.keys(outbox()).length) throw new Offline("Your computer can’t be reached.");
+    script = (await api(`/api/plan/script?id=${encodeURIComponent(shown)}`)).text;
+    $("#copy").disabled = false;
+  } catch (e) { $("#dpush").close(); toast(e.message); }
+};
+$("#copy").onclick = async () => {
+  try { await navigator.clipboard.writeText(script); $("#copy").textContent = "Copied"; } catch { toast("The browser didn’t allow copying. Click the page once and try again."); }
+};
+$("#check").onclick = async () => {
+  if (!await ask($("#check"), { action: "update", id: shown })) return;
+  const same = JSON.stringify(pl().order) === JSON.stringify(pl().source);
+  if (same) $("#dpush").close();
+  toast(same ? "Done: SoundCloud has your order." : "SoundCloud still has another order. The console says what happened; it can also take a minute.");
+};
+
+V = overlay(V);
+render();
+connect();
+</script>
+</body>
+</html>

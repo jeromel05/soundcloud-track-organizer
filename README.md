@@ -11,12 +11,15 @@ that run on your own computer. Made for curating DJ sets out of a big pile of li
 - **Your own genres**: label a few tracks in the page and a small model learns your vocabulary and tags the rest.
 - **Your posts and reposts** are fetched too; the Source filter picks likes, posts and/or reposts.
 - **Refresh likes** in the served page fetches new likes, analyzes them and rebuilds, without the terminal.
+- **Plan a DJ set**: drag the tracks of a SoundCloud playlist into order, with your own tags (calm, crescendo,
+  energetic, ...) and each track's BPM (see [Set planner](#set-planner)).
 - **On your phone**: install the page as an app to browse and label anywhere, also while your computer is off (see
   [Phone app](#phone-app)). Or turn the genres you pick into private SoundCloud playlists, to listen in the SoundCloud app.
 
 Audio is streamed in short 30 s windows and never written to disk; only tags and embeddings are kept.
 It only reads public data: no login, and it never likes, unlikes, follows or posts anything. The one exception is
-the playlist script you paste into your browser yourself: it creates private playlists (see [Playlists](#playlists)).
+the script you paste into your browser yourself: it creates private playlists (see [Playlists](#playlists)), or
+puts one of yours in a new order (see [Set planner](#set-planner)).
 
 ## Setup
 
@@ -100,11 +103,12 @@ likes); the phone reaches it over [Tailscale](https://tailscale.com), a private 
 
 | | computer on | computer off |
 |---|---|---|
+| set planner: order, tags, BPMs | yes | yes: changes wait too (adding a playlist and measuring BPMs need the computer) |
 | browse, filter, search titles, play | yes | yes (playing needs internet) |
 | label | yes | yes: labels wait on the phone and are sent when the computer is back |
 | vibe / cover search, genres, refresh, retrain | yes | no |
 
-Open the app once while the computer is on to save both pages; it updates its copy each time they meet. If you label
+Open the app once while the computer is on to save its pages; it updates its copy each time they meet. If you label
 the same track on both in the meantime, the label that waited on the phone wins. Clearing the browser's site data
 deletes labels that are still waiting.
 
@@ -112,6 +116,27 @@ deletes labels that are still waiting.
 labels, so mind who you share it with. Use `tailscale serve`, never `tailscale funnel`, which would make it public.
 Tailscale's HTTPS certificates put your computer's Tailscale name (not your library) in a public log. To undo:
 `sctag phone --off` and `tailscale serve reset`.
+
+## Set planner
+
+Put a SoundCloud playlist in order for a DJ set, on your computer or your phone. With `sctag serve` running, open
+**Set planner** from the page:
+
+1. **Add playlist**: pick one of your public playlists, or paste a link (for a private playlist, the one from its
+   Share button). The planner works on a copy: nothing changes on SoundCloud yet.
+2. **Move tracks** by their handle (with a mouse, by any part of the row), with the arrow keys, or to a position you
+   type. Undo takes back moves.
+3. **Tag them**: tap a track and pick opener, calm, groovy, crescendo, energetic, peak or closer, or type your own. The
+   graph on top shows the BPM over the set, coloured by tag.
+4. **BPM**: tracks you liked have theirs already; *Measure the BPM* analyzes the others. Detection is often off by half
+   or double: fix it with one tap, or type it. Below each BPM is the step from the track before, in orange when it's
+   more than 6 % (half and double time count as the same tempo).
+5. **Put order on SoundCloud**, on a computer: it copies a script to paste into the console of soundcloud.com, logged
+   in, for the reason [below](#playlists). It asks first, and can only change the order of that one playlist: it
+   refuses if the tracks aren't exactly the ones the playlist has now. *Update* reads the playlist again; your order,
+   tags and BPMs stay, and new tracks go last.
+
+Your order, tags and BPMs are saved in `data/setplan.json`.
 
 ## Playlists
 
@@ -134,12 +159,13 @@ Why the browser: SoundCloud's bot protection (DataDome) blocks scripts from crea
 in your own logged-in browser, with pauses of 10 to 25 s between changes. If SoundCloud shows you a check, solving
 it yourself is fine; sctag never tries to get around it, and stops at the first refusal.
 
-The script only creates private playlists titled "sctag · ..." and changes the track list of those playlists. It
-never deletes anything, never changes a playlist's title or sharing, and never touches likes, follows or your other
-playlists: its one write function refuses anything else. It remembers the playlists it made in your browser,
-so a new script updates them instead of making duplicates. Playlists longer than 500 likes are split into
-"(1)", "(2)", and so on. A playlist you stop picking is left as it is: delete it in the app if you don't want it.
-This uses SoundCloud's website API, which isn't officially documented for this.
+The script only creates private playlists titled "sctag · ..." and changes the track list of those playlists. It never
+deletes anything, never changes a playlist's title or sharing, and never touches likes, follows or your other
+playlists (the set planner's version changes the order of the one you made it for, and nothing else): its one write
+function refuses anything else. It remembers the playlists it made in your browser, so a new script updates them
+instead of making duplicates. Playlists longer than 500 likes are split into "(1)", "(2)", and so on. A playlist you
+stop picking is left as it is: delete it in the app if you don't want it. This uses SoundCloud's website API, which
+isn't officially documented for this.
 
 ## How it works
 
@@ -201,8 +227,9 @@ sctag/
   report.py             builds the HTML reports
   report_template.html  the report page
   phone.py              allows your phone in, over Tailscale
-  app/                  what makes the page an installable app: icons, manifest, service worker
+  app/                  the set planner page, and what makes it all an installable app: icons, manifest, service worker
   serve.py              local server: live search, labelling, retrain, refresh
+  setplan.py            the set planner: a playlist's order, your tags and BPMs
   playlists.py          your picked tags -> private SoundCloud playlists
   playlists_browser.js  the script that makes them in your browser (the only part that writes)
 tests/                  pytest, no models or network needed (the playlist script and report page tests need Node.js)

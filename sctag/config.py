@@ -19,6 +19,7 @@ KIND_OVERRIDES = DATA / "kind_overrides.json"  # {"<track id>": "sets"} moves a 
 CLIENT_ID = DATA / "client_id.txt"  # cached public SoundCloud web client id
 GENRES = DATA / "genres.json"  # your genre vocabulary, once you edit it (`sctag genres`, or the page's Genres tab)
 PLAYLISTS = DATA / "playlists.json"  # which SoundCloud playlists `sctag playlists` makes: you pick them
+SETPLAN = DATA / "setplan.json"  # the set planner: your order, tags and BPMs of the playlists you added to it
 PLAYLISTS_SCRIPT = DATA / "playlists_browser.js"  # makes them: paste it in the console of soundcloud.com
 # Your settings, editable by hand: {"username": "...", "liked_since": "YYYY-MM-DD"}. `sctag run` / `fetch` save the
 # username (the Refresh button uses it) and --since; likes and reposts older than liked_since are skipped.

@@ -1,9 +1,10 @@
 // sctag: makes the SoundCloud playlists you picked. Paste it into the console of soundcloud.com, logged in.
 // It only creates private playlists titled "sctag · ..." and replaces the track list of those playlists (yours, with
-// that title). It never deletes anything and never touches likes, follows, reposts or your other playlists.
-// Written by `sctag playlists --browser` (template: sctag/playlists_browser.js).
+// that title), and, when made by the set planner, changes the order of the one playlist of yours it was made for: never
+// which tracks are in it. It never deletes anything and never touches likes, follows, reposts or your other playlists.
+// Written by `sctag playlists --browser` or the set planner (template: sctag/playlists_browser.js).
 var sctagDone = (async () => {
-  const PLAN = /*PLAN*/null; // {client_id, prefix, pauses: {read: [s, s], write: [s, s]}, playlists: {title: [ids]}}
+  const PLAN = /*PLAN*/null; // {client_id, prefix, pauses: {read: [s, s], write: [s, s]}, playlists: {title: [ids]}, reorder: {id: {title, order: [ids]}}}
   const API = "https://api-v2.soundcloud.com";
   const STORE = "sctag-playlists"; // title -> id of the playlists this script made, remembered in this browser
   const WRITES = [["POST", /^\/playlists$/], ["PUT", /^\/playlists\/\d+$/]]; // all this script will ever write
@@ -59,6 +60,31 @@ var sctagDone = (async () => {
     if (!ours(pl)) throw new Stop(`refusing to edit ${pl.title}: not an sctag playlist of yours`); // checked again
     return write("PUT", `/playlists/${pl.id}`, { playlist: { tracks } });
   }
+
+  const mine = (pl) => !!pl && (pl.user_id ?? pl.user?.id) === me.id;
+  const ids = (pl) => (pl.tracks || []).map((t) => t.id);
+  const sameTracks = (a, b) => a.length === b.length && new Set(a).size === a.length && a.every((id) => b.includes(id));
+
+  async function setOrder(pl, order) {
+    if (!mine(pl) || !sameTracks(ids(pl), order)) throw new Stop(`refusing to edit ${pl.title}: only its order may change`);
+    return write("PUT", `/playlists/${pl.id}`, { playlist: { tracks: order } });
+  }
+
+  for (const [id, { title, order }] of Object.entries(PLAN.reorder)) {
+    const pl = await request("GET", `/playlists/${id}?representation=full`);
+    if (!mine(pl)) throw new Stop(`${title} isn't a playlist of ${me.username}: log in with the account that made it.`);
+    if (!sameTracks(ids(pl), order))
+      throw new Stop(`${title} has other tracks now: press "Update" in the set planner, then copy the script again.`);
+    if (JSON.stringify(ids(pl)) === JSON.stringify(order)) { log(`ok ${title}: already in this order`); continue; }
+    if (!confirm(`sctag, logged in as ${me.username}: put the ${order.length} tracks of "${pl.title}" in your new order?`))
+      return log("nothing changed");
+    log(`changing the order of ${title}, this takes a few seconds ...`);
+    const out = await setOrder(pl, order);
+    const got = out?.track_count ?? order.length;
+    if (got !== order.length) throw new Stop(`SoundCloud kept ${got} of ${order.length} tracks in ${title}. The order before was: ${ids(pl).join(",")}`);
+    log(`done: ${title} is in your new order.`);
+  }
+  if (!Object.keys(PLAN.playlists).length) return;
 
   // playlists made earlier: remembered in this browser, else found on your profile by title
   let saved = {};

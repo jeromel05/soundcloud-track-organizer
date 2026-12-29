@@ -13,5 +13,8 @@
     { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" },
     { "src": "/icon-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ],
-  "shortcuts": [{ "name": "Sets", "url": "/report_sets.html" }]
+  "shortcuts": [
+    { "name": "Set planner", "url": "/planner.html" },
+    { "name": "Sets", "url": "/report_sets.html" }
+  ]
 }

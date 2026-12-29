@@ -38,7 +38,7 @@ async function fetch(url, opts) {
   }
   if (method === "PUT" && (m = u.pathname.match(/^\/playlists\/(\d+)$/))) {
     const pl = playlists[m[1]];
-    pl.tracks = body.playlist.tracks.map((id) => ({ id }));
+    pl.tracks = body.playlist.tracks.slice(0, scenario.keep ?? undefined).map((id) => ({ id }));
     pl.track_count = pl.tracks.length;
     return reply(200, pl);
   }
