@@ -14,9 +14,14 @@ from .config import save_settings
 MAC_APP = "/Applications/Tailscale.app/Contents/MacOS/Tailscale"  # the Mac app doesn't put it on the PATH
 
 
+def tailscale():
+    """The tailscale program, as you would type it in the terminal; None if it isn't installed."""
+    return "tailscale" if shutil.which("tailscale") else shutil.which(MAC_APP)
+
+
 def tailscale_name():
     """This computer's name on your Tailscale network, like laptop.tail1234.ts.net; None if Tailscale isn't running."""
-    exe = shutil.which("tailscale") or shutil.which(MAC_APP)
+    exe = tailscale()
     if not exe:
         return None
     try:

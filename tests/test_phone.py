@@ -10,7 +10,7 @@ from http.server import ThreadingHTTPServer
 
 import pytest
 
-from sctag import config, phone, serve, setplan
+from sctag import cli, config, phone, serve, setplan
 
 HOST = "laptop.tail1234.ts.net"
 
@@ -115,6 +115,15 @@ def test_name_from_tailscale(home, monkeypatch):
     config.save_settings(username="someone")
     assert phone.allow() == HOST
     assert config.settings() == {"username": "someone", "phone_host": HOST}
+
+
+def test_the_printed_commands_work_on_a_mac(home, monkeypatch, capsys):
+    tailscale(monkeypatch, {"BackendState": "Running", "Self": {"DNSName": f"{HOST}."}})
+    for args, there, exe in (([], True, "tailscale"), ([], False, phone.MAC_APP), (["--off"], False, phone.MAC_APP)):
+        monkeypatch.setattr(phone.shutil, "which", lambda name, there=there: name if there or "/" in name else None)
+        monkeypatch.setattr("sys.argv", ["sctag", "phone", *args])
+        cli.main()
+        assert f" {exe} serve " in capsys.readouterr().out
 
 
 def test_without_tailscale(home, monkeypatch):

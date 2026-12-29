@@ -117,6 +117,10 @@ labels, so mind who you share it with. Use `tailscale serve`, never `tailscale f
 Tailscale's HTTPS certificates put your computer's Tailscale name (not your library) in a public log. To undo:
 `sctag phone --off` and `tailscale serve reset`.
 
+"tailscale: command not found" on a Mac: the app doesn't add the command to the terminal. Use the full path, as
+`sctag phone` prints it: `/Applications/Tailscale.app/Contents/MacOS/Tailscale serve status`. If the phone can't reach
+the address, that status should list it, `sctag serve` should be running, and other VPNs should be off on both.
+
 ## Set planner
 
 Put a SoundCloud playlist in order for a DJ set, on your computer or your phone. With `sctag serve` running, open

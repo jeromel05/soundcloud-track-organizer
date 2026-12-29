@@ -68,6 +68,18 @@ def download():
     log.info("Essentia models ready in %s", MODELS)
 
 
+def pretrained(cls, name):
+    """A Hugging Face model from this computer; only what isn't here yet is downloaded. By default the library asks the
+    website about every file each time: slower, and it warns that there's no HF_TOKEN."""
+    from huggingface_hub import snapshot_download
+
+    try:  # from its folder: by name, transformers 5 asks about some tokenizers even with local_files_only
+        return cls.from_pretrained(snapshot_download(name, local_files_only=True))
+    except Exception:  # not downloaded yet, or only partly: the type depends on what's missing
+        log.info("downloading what's missing of %s", name)
+        return cls.from_pretrained(name)
+
+
 class Encoders:
     """CLAP (audio <-> text) and CLIP (cover <-> text): all the report and the search server need."""
 
@@ -79,10 +91,10 @@ class Encoders:
         transformers.logging.disable_progress_bar()
         self.torch = torch
         self.dev = "mps" if torch.backends.mps.is_available() else "cuda" if torch.cuda.is_available() else "cpu"
-        self.clap = ClapModel.from_pretrained(CLAP_MODEL).to(self.dev).eval()
-        self.clap_proc = ClapProcessor.from_pretrained(CLAP_MODEL)
-        self.clip = CLIPModel.from_pretrained(CLIP_MODEL).to(self.dev).eval()
-        self.clip_proc = CLIPProcessor.from_pretrained(CLIP_MODEL)
+        self.clap = pretrained(ClapModel, CLAP_MODEL).to(self.dev).eval()
+        self.clap_proc = pretrained(ClapProcessor, CLAP_MODEL)
+        self.clip = pretrained(CLIPModel, CLIP_MODEL).to(self.dev).eval()
+        self.clip_proc = pretrained(CLIPProcessor, CLIP_MODEL)
         self.text_lock = threading.Lock()  # tokenizers can't be shared between threads: a search during a rebuild
 
     @staticmethod
