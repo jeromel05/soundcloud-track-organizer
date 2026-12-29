@@ -29,7 +29,9 @@ PHONE_STEPS = """\
 Saved: sctag serve now also answers to {host}.
 
 1. Pass that address on to it. Once is enough, Tailscale remembers it:
-     tailscale serve --bg {port}
+     {tailscale} serve --bg {port}
+   If it shows a link to turn on HTTPS, open it and accept. To check it:
+     {tailscale} serve status
    Use "serve", not "funnel": funnel would open it to the whole internet.
 2. Keep  sctag serve  running on this computer.
 3. On your phone, with Tailscale on, open in Chrome:
@@ -94,12 +96,13 @@ def cmd_serve(args):
 def cmd_phone(args):
     from . import phone
 
+    exe = phone.tailscale() or "tailscale"
     if args.off:
         phone.forget()
-        print("The phone address is no longer accepted. To stop Tailscale from passing it on:\n  tailscale serve reset")
+        print(f"The phone address is no longer accepted. To stop Tailscale from passing it on:\n  {exe} serve reset")
         return
     host = phone.allow(args.name)
-    print(PHONE_STEPS.format(host=host, port=args.port))
+    print(PHONE_STEPS.format(host=host, port=args.port, tailscale=exe))
 
 
 def cmd_playlists(args):
