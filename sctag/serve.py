@@ -23,6 +23,7 @@ log = logging.getLogger(__name__)
 PAGES = {f"/{report_path(k).name}": k for k in KINDS}
 APP = Path(__file__).parent / "app"  # what makes the page installable on a phone, and usable offline
 APP_FILES = {
+    "/planner.html": "text/html; charset=utf-8",
     "/sw.js": "text/javascript",
     "/manifest.webmanifest": "application/manifest+json",
     "/icon-192.png": "image/png",
@@ -38,7 +39,7 @@ class State:
 
     def __init__(self):
         self.lock = threading.Lock()  # models, indexes and the refresh job
-        self.edits = threading.Lock()  # labels.json, genres.json and playlists.json
+        self.edits = threading.Lock()  # labels.json, genres.json, playlists.json and setplan.json
         self.building = threading.Lock()  # one rebuild at a time
         self._enc, self._index = None, {}
         self.job = {"state": "idle"}  # the refresh job, polled by the page
@@ -112,6 +113,56 @@ class State:
                 raise ValueError(f"unknown action {action!r}")
         return {"result": result, **self.genres()}
 
+    def plan(self):
+        from . import setplan
+
+        return {**setplan.view(setplan.load()), "job": self.job}
+
+    def edit_plan(self, body):
+        """{action: add, link | update, id | order, id, order | track, id, tags?, my_bpm? | remove, id | measure, id}.
+        Returns the new plan, except after "order" and "track": the page shows those already."""
+        from . import setplan
+
+        action, key, read = body.get("action"), str(body.get("id")), None
+        if action in ("update", "measure") and key not in setplan.load()["playlists"]:
+            raise ValueError("that playlist isn't in the planner any more")
+        if action == "measure":
+            if not self.start_job("setplan", self._measure_plan, key):
+                raise ValueError("your computer is already analyzing. Try again when it's done")
+        else:
+            if action in ("add", "update"):  # slow: not while holding the lock
+                read = setplan.fetch_playlist(
+                    body.get("link") if action == "add" else setplan.load()["playlists"][key]["url"]
+                )
+            with self.edits:
+                plan = setplan.load()
+                setplan.add(plan, *read) if read else setplan.edit(plan, body)
+                setplan.save(plan)
+        if action in ("order", "track"):
+            return {"saved": True}
+        return {**self.plan(), **({"added": read[0]["id"]} if read else {})}
+
+    def _measure_plan(self, key):
+        from . import setplan
+
+        job = self.job
+        try:
+            todo = setplan.to_measure(setplan.load(), key)
+            job["total"] = len(todo)
+            for track_id, bpm, error in setplan.measure_all(todo) if todo else ():
+                with self.edits:
+                    plan = setplan.load()
+                    setplan.set_measured(plan, track_id, bpm, error)
+                    setplan.save(plan)
+                if error:
+                    log.warning("no BPM for track %s: %s", track_id, error[:200])
+                job["failed"] += error is not None
+                job["done"] += 1
+            job["state"] = "done"
+        except (Exception, SystemExit) as e:
+            log.exception("measuring the BPMs failed")
+            job.update(state="failed", error=repr(e))
+
     def rebuild(self, kinds=KINDS):
         from .report import build
 
@@ -127,14 +178,18 @@ class State:
 
     def start_refresh(self, username):
         """Fetch likes + uploads, analyze the new ones, rebuild, in a background thread. False if one is running."""
+        return self.start_job("fetch", self._refresh, username)
+
+    def start_job(self, step, work, *args):
+        """In the background, one at a time."""
         with self.lock:
             if self.refreshing:
                 return False
             self.job = {
-                "state": "running", "step": "fetch", "done": 0, "total": 0, "new": 0, "failed": 0,
+                "state": "running", "step": step, "done": 0, "total": 0, "new": 0, "failed": 0,
                 "fetched": False, "rebuilds": {},
             }  # fmt: skip
-        threading.Thread(target=self._refresh, args=(username,), daemon=True).start()
+        threading.Thread(target=work, args=args, daemon=True).start()
         return True
 
     def _refresh(self, username):
@@ -196,7 +251,10 @@ def make_handler(state):
                 self.wfile.write(body)
 
         def json(self, obj):
-            self.send(200, json.dumps(obj, ensure_ascii=False).encode(), "application/json")
+            body, headers = json.dumps(obj, ensure_ascii=False).encode(), ()
+            if len(body) > 2000 and "gzip" in self.headers.get("Accept-Encoding", ""):
+                body, headers = gzip.compress(body, 1), [("Content-Encoding", "gzip")]
+            self.send(200, body, "application/json", headers)
 
         def file(self, path, ctype):
             """A file, sent only if the browser's copy is out of date, and compressed: phones may be on mobile data."""
@@ -244,6 +302,18 @@ def make_handler(state):
             elif u.path == "/api/refresh":
                 fetched = LIKES.stat().st_mtime if LIKES.exists() else None
                 self.json({**state.job, "fetched_at": fetched, **settings()})
+            elif u.path == "/api/plan":
+                self.json(state.plan())
+            elif u.path in ("/api/plan/own", "/api/plan/script"):
+                from . import setplan
+
+                try:
+                    if u.path.endswith("own"):
+                        return self.json(setplan.own_playlists())
+                    script = setplan.order_script(setplan.load(), parse_qs(u.query).get("id", [""])[0])
+                    self.send(200, script.encode(), "text/plain; charset=utf-8")
+                except ValueError as e:
+                    self.send(400, str(e).encode(), "text/plain; charset=utf-8")
             elif u.path == "/api/pending":
                 kind = parse_qs(u.query).get("kind", [""])[0]
                 if kind not in KINDS:
@@ -293,6 +363,14 @@ def make_handler(state):
                     self.json(state.edit_genre(body))
                 except ValueError as e:
                     return self.send(400, str(e).encode(), "text/plain; charset=utf-8")
+            elif self.path == "/api/plan":
+                try:
+                    self.json(state.edit_plan(body))
+                except ValueError as e:
+                    self.send(400, str(e).encode(), "text/plain; charset=utf-8")
+                except Exception as e:
+                    log.exception("the set planner failed")
+                    self.send(500, repr(e).encode(), "text/plain; charset=utf-8")
             elif self.path == "/api/rebuild":
                 if state.refreshing:
                     return self.send(409, b"a refresh is running", "text/plain")
@@ -306,7 +384,8 @@ def make_handler(state):
                 self.send(404, b"not found", "text/plain")
 
         def log_message(self, fmt, *args):
-            if "/api/" in self.path and not self.path.startswith(("/api/refresh", "/api/pending")):  # polled
+            polled = ("/api/refresh", "/api/pending", "/api/plan")
+            if "/api/" in self.path and not self.path.startswith(polled):
                 log.info("%s %s", self.command, self.path[:80])
 
     return Handler

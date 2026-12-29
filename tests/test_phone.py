@@ -10,7 +10,7 @@ from http.server import ThreadingHTTPServer
 
 import pytest
 
-from sctag import config, phone, serve
+from sctag import config, phone, serve, setplan
 
 HOST = "laptop.tail1234.ts.net"
 
@@ -60,7 +60,8 @@ def test_app_files(ask):
     for i in manifest["icons"]:
         png = ask(i["src"])[1]
         assert "{}x{}".format(*struct.unpack(">II", png[16:24])) == i["sizes"]
-    assert manifest["start_url"] in serve.PAGES and manifest["shortcuts"][0]["url"] in serve.PAGES
+    assert manifest["start_url"] in serve.PAGES
+    assert all(shortcut["url"] in {**serve.PAGES, **serve.APP_FILES} for shortcut in manifest["shortcuts"])
     r, _ = ask("/sw.js")
     assert r.status == 200 and "javascript" in r.headers["Content-Type"]  # browsers refuse it otherwise
     assert ask("/app/sw.js")[0].status == 404
@@ -88,6 +89,19 @@ def test_a_label_that_cannot_be_written_gets_an_answer(ask, monkeypatch):
     monkeypatch.setattr(serve, "write_text", full)
     r, body = ask("/api/labels", host="localhost", body={"id": 1, "genres": ["trap"]})
     assert r.status == 500 and b"disk full" in body
+
+
+def test_the_set_planner_answers(ask, home, monkeypatch):
+    monkeypatch.setattr(setplan, "SETPLAN", home / "setplan.json")
+    phone.allow(HOST)
+    assert b"Set planner" in ask("/planner.html")[1]
+    assert json.loads(ask("/api/plan")[1])["playlists"] == []
+    assert ask("/api/plan/own")[1] == b"[]"  # no username yet
+    r, body = ask("/api/plan", body={"action": "add", "link": "https://example.com"})
+    assert r.status == 400 and b"isn't a link" in body
+    assert ask("/api/plan/script?id=1")[0].status == 400
+    (home / "setplan.json").write_text("[]")
+    assert ask("/api/plan", body={"action": "remove", "id": "1"})[0].status == 500  # an answer, not a lost connection
 
 
 def tailscale(monkeypatch, status):

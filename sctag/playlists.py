@@ -5,6 +5,7 @@ SoundCloud's bot protection blocks scripts from creating playlists, so this part
 soundcloud.com while logged in. That script is the only part of sctag that writes to your account. It can only:
   - create private playlists titled "sctag · ..."
   - replace the track list of a playlist titled "sctag · ..." that belongs to you
+  - with a script from the set planner (setplan.py): change the order of the one playlist of yours it was made for
 It never deletes playlists, never changes their title or sharing, and never touches likes, follows, reposts or any
 other playlist. Every write goes through one function in the script, which refuses anything else.
 
@@ -210,9 +211,10 @@ def report(entries, library, n_new):
 # --- the browser script ----------------------------------------------------------------------------------------------
 
 
-def browser_script(picked, client_id, pauses=PAUSES):
-    """The JavaScript that makes the picked playlists, run from the console of soundcloud.com."""
-    data = {"client_id": client_id, "prefix": PREFIX, "pauses": pauses, "playlists": picked}
+def browser_script(picked, client_id, pauses=PAUSES, reorder=None):
+    """The JavaScript that makes the picked playlists, or puts the tracks of `reorder` ({playlist id: {title, order}})
+    in another order. Run from the console of soundcloud.com."""
+    data = {"client_id": client_id, "prefix": PREFIX, "pauses": pauses, "playlists": picked, "reorder": reorder or {}}
     return SCRIPT_TEMPLATE.read_text().replace("/*PLAN*/null", json.dumps(data, ensure_ascii=False))
 
 

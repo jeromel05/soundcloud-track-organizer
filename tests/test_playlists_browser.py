@@ -14,9 +14,9 @@ FAKE = Path(__file__).parent / "js" / "fake_soundcloud.js"
 PLAN = {"sctag · a": [1, 2, 3], "sctag · b": [4]}
 
 
-def run(tmp_path, plan=PLAN, **scenario):
+def run(tmp_path, plan=PLAN, reorder=None, **scenario):
     script, scen = tmp_path / "script.js", tmp_path / "scenario.json"
-    script.write_text(browser_script(plan, "CID", pauses={"read": [0, 0], "write": [0, 0]}))
+    script.write_text(browser_script(plan, "CID", {"read": [0, 0], "write": [0, 0]}, reorder))
     scen.write_text(json.dumps(scenario))
     out = subprocess.run(["node", FAKE, script, scen], capture_output=True, text=True, timeout=30, check=True)
     return json.loads(out.stdout)
@@ -82,3 +82,40 @@ def test_nothing_happens_without_confirmation(tmp_path):
 def test_never_writes_outside_sctag_titles(tmp_path):
     r = run(tmp_path, plan={"summer": [1]})
     assert writes(r) == [] and any("refusing to create summer" in line for line in r["logs"])
+
+
+def summer(user_id=7, tracks=(1, 2, 3)):
+    return {"12": {"id": 12, "user_id": user_id, "title": "summer", "tracks": [{"id": i} for i in tracks]}}
+
+
+def new_order(*order):
+    return {"plan": {}, "reorder": {"12": {"title": "summer", "order": list(order)}}}
+
+
+def test_the_set_planner_changes_only_the_order_of_its_playlist(tmp_path):
+    others = {"9": {"id": 9, "user_id": 7, "title": "sctag · a", "tracks": [{"id": 1}]}}
+    r = run(tmp_path, **new_order(3, 1, 2), playlists={**summer(), **others})
+    assert [c["body"] for c in r["calls"] if c["method"] != "GET"] == [{"playlist": {"tracks": [3, 1, 2]}}]
+    assert writes(r) == [("PUT", "/playlists/12")] and any("in your new order" in line for line in r["logs"])
+
+
+@pytest.mark.parametrize(
+    ("playlists", "says"),
+    [
+        (summer(tracks=(1, 2, 3, 4)), "has other tracks now"),  # added since: they would be lost
+        (summer(tracks=(1, 2)), "has other tracks now"),
+        (summer(tracks=(1, 2, 4)), "has other tracks now"),
+        (summer(user_id=8), "isn't a playlist of me"),
+        ({}, "isn't a playlist of me"),
+        (summer(tracks=(3, 1, 2)), "already in this order"),
+    ],
+)
+def test_the_set_planner_never_adds_or_drops_tracks(tmp_path, playlists, says):
+    r = run(tmp_path, **new_order(3, 1, 2), playlists=playlists)
+    assert writes(r) == [] and any(says in line for line in r["logs"])
+
+
+def test_reordering_asks_first_and_reports_lost_tracks(tmp_path):
+    assert writes(run(tmp_path, **new_order(3, 1, 2), playlists=summer(), confirm=False)) == []
+    r = run(tmp_path, **new_order(3, 1, 2), playlists=summer(), keep=2)
+    assert any("kept 2 of 3" in line and "1,2,3" in line for line in r["logs"])

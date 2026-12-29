@@ -176,6 +176,29 @@ def summarize(labels, track, kind, starts, windows, cover_emb):
 
 
 @functools.cache
+def _rhythm():
+    import essentia
+
+    essentia.log.infoActive = essentia.log.warningActive = False
+    import essentia.standard as es
+
+    return es.RhythmExtractor2013(method="multifeature")  # the one of AudioModels
+
+
+def measure_bpm(track, kind):
+    """(BPM, None) of a track, or (None, error message). Much faster than a whole analysis: needs no models. The set
+    planner runs it in other processes, because Essentia holds up every thread of its own."""
+    rhythm = _rhythm()  # not a problem of this track if it fails
+    try:
+        url, duration = stream_url(track["url"])
+        starts = window_starts(duration or track["duration_s"], kind)
+        bpms = [float(rhythm(a)[0]) for s in starts if len(a := decode(url, s)) > SR * 5]
+        return (round(float(np.median(bpms)), 1), None) if bpms else (None, "no audio")
+    except Exception as e:
+        return None, repr(e)
+
+
+@functools.cache
 def audio_models():
     """Loaded once per process, shared by tracks and sets."""
     from .models import AudioModels
