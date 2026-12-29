@@ -7,6 +7,7 @@ SoundCloud is only contacted when you press "Refresh likes" (read-only, like `sc
 """
 
 import contextlib
+import errno
 import gzip
 import json
 import logging
@@ -16,7 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from .config import KINDS, LABELS, LIKES, report_path, settings, write_text
+from .config import KINDS, LABELS, LIKES, PORT, report_path, settings, write_text
 from .search import Index, best
 
 log = logging.getLogger(__name__)
@@ -396,8 +397,16 @@ def make_handler(state):
     return Handler
 
 
-def serve(port=8765):
-    server = ThreadingHTTPServer(("127.0.0.1", port), make_handler(State()))
+def serve(port=PORT):
+    try:
+        server = ThreadingHTTPServer(("127.0.0.1", port), make_handler(State()))
+    except OSError as e:
+        if e.errno != errno.EADDRINUSE:
+            raise
+        raise SystemExit(
+            f"Port {port} is in use: sctag serve may already be running, or another app has it.\n"
+            f"For another port:  sctag serve --port {port + 1}"
+        ) from e
     log.info("http://127.0.0.1:%d  (ctrl-c to stop)", port)
     if host := settings().get("phone_host"):
         log.info("on your phone: https://%s", host)
