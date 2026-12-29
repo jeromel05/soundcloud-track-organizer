@@ -47,7 +47,7 @@ def test_only_the_allowed_address_gets_in(ask):
     phone.allow(HOST.upper() + ".")
     assert ask("/api/labels")[0].status == 200
     assert ask("/api/labels", body={"id": 1, "genres": ["trap"]})[0].status == 200
-    assert ask("/api/labels", host="127.0.0.1:8765")[0].status == 200
+    assert ask("/api/labels", host="127.0.0.1:8917")[0].status == 200
     for other in ("evil.example", f"{HOST}.evil.example", f"evil.{HOST}", ""):
         assert ask("/api/labels", host=other)[0].status == 403
     phone.forget()

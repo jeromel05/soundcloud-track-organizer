@@ -48,7 +48,7 @@ Your likes must be public; your username is the part after `soundcloud.com/` in 
 
 ```sh
 sctag run <username>      # fetch likes, analyze everything, build the reports
-sctag serve               # then open http://127.0.0.1:8765
+sctag serve               # then open http://127.0.0.1:8917
 ```
 
 Or start with `sctag serve` and press "Refresh likes" in the page: it asks for your username and does the same.
@@ -63,7 +63,7 @@ tail -f data/run.log
 ```
 
 The reports (`data/report_tracks.html`, `data/report_sets.html`) also open directly as files, but live search
-and labelling need `sctag serve`. It only listens on your own machine; use `--port` if 8765 is taken.
+and labelling need `sctag serve`. It only listens on your own machine; use `--port` if 8917 is taken.
 Its "Refresh likes" button does what `sctag run` does, in the background, for the username in your settings.
 
 Your settings live in `data/settings.json`, which you can edit by hand:
@@ -119,7 +119,8 @@ Tailscale's HTTPS certificates put your computer's Tailscale name (not your libr
 
 "tailscale: command not found" on a Mac: the app doesn't add the command to the terminal. Use the full path, as
 `sctag phone` prints it: `/Applications/Tailscale.app/Contents/MacOS/Tailscale serve status`. If the phone can't reach
-the address, that status should list it, `sctag serve` should be running, and other VPNs should be off on both.
+the address, that status should list it with the port of `sctag serve` (8917; 8765 in older versions: run `sctag phone`
+again and the command it prints), `sctag serve` should be running, and other VPNs should be off on both.
 
 ## Set planner
 

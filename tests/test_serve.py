@@ -1,5 +1,6 @@
 import http.client
 import json
+import socket
 import threading
 import time
 
@@ -16,6 +17,13 @@ def test_save_label_merges_and_removes(tmp_path, monkeypatch):
     assert json.loads((tmp_path / "labels.json").read_text()) == {"1": {"genres": ["funk"], "energy": "calm"}}
     state.save_label({"id": 1, "genres": None, "energy": None})
     assert serve.read_labels() == {}
+
+
+def test_a_port_in_use_is_explained():
+    with socket.create_server(("127.0.0.1", 0)) as other:
+        port = other.getsockname()[1]
+        with pytest.raises(SystemExit, match=f"Port {port} is in use"):
+            serve.serve(port)
 
 
 def wait(state):
@@ -117,7 +125,7 @@ def server(library, monkeypatch):
 
 def test_only_answers_to_local_names(server):
     assert server("GET", "/api/labels")[0] == 200
-    assert server("GET", "/api/labels", Host="localhost:8765")[0] == 200
+    assert server("GET", "/api/labels", Host="localhost:8917")[0] == 200
     assert server("GET", "/api/labels", Host="evil.example")[0] == 403
     assert server("POST", "/api/labels", '{"id": 1, "genres": ["x"]}', Host="evil.example")[0] == 403
     assert serve.read_labels() == {}

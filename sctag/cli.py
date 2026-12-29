@@ -8,7 +8,7 @@ import datetime
 import logging
 import time
 
-from .config import KINDS, LIKES
+from .config import KINDS, LIKES, PORT
 
 log = logging.getLogger("sctag")
 
@@ -198,12 +198,12 @@ def parser():
     c.set_defaults(func=cmd_report)
 
     c = sub.add_parser("serve", help="open the reports with live search and labelling")
-    c.add_argument("--port", type=int, default=8765, help="default: 8765")
+    c.add_argument("--port", type=int, default=PORT, help=f"default: {PORT}")
     c.set_defaults(func=cmd_serve)
 
     c = sub.add_parser("phone", help="use the page as an app on your phone, over Tailscale")
     c.add_argument("name", nargs="?", help="this computer's Tailscale name (default: ask Tailscale)")
-    c.add_argument("--port", type=int, default=8765, help="the port of sctag serve (default: 8765)")
+    c.add_argument("--port", type=int, default=PORT, help=f"the port of sctag serve (default: {PORT})")
     c.add_argument("--off", action="store_true", help="stop accepting the phone address")
     c.set_defaults(func=cmd_phone)
 

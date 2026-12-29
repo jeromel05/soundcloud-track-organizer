@@ -14,6 +14,7 @@ DATA = HOME / "data"  # everything about your likes: personal, not in git
 MODELS = HOME / "models"  # Essentia models, downloaded by `sctag models`
 ANALYSIS = DATA / "analysis"  # <kind>/<id>.json (tags), .npz (embeddings), .error (failed attempt)
 LIKES = DATA / "likes.json"
+PORT = 8917  # of `sctag serve`; not 8765, which another app uses
 LABELS = DATA / "labels.json"  # your own labels, set in the served report
 KIND_OVERRIDES = DATA / "kind_overrides.json"  # {"<track id>": "sets"} moves a like to the other kind
 CLIENT_ID = DATA / "client_id.txt"  # cached public SoundCloud web client id
