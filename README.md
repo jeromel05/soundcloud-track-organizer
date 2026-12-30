@@ -3,11 +3,15 @@
 Tag, browse and search your SoundCloud likes by genre, mood, BPM, energy and cover art, using audio models
 that run on your own computer. Made for curating DJ sets out of a big pile of likes.
 
+![The library: tracks as covers, each with its BPM, genre and moods](docs/library.jpg)
+
+*The library, shown with made-up tracks. Dashed genres are guesses by the model.*
+
 - **Library**: filter by genre, mood and BPM, search by title or artist, play any track in the page. Browse it as covers or as a list.
 - **Vibe search**: describe a sound ("glitchy angelic vocals over a heavy kick") and get the closest likes.
 - **Cover search**: describe artwork ("a pink blurry photo") and get the matching covers.
 - **Sets & podcasts** are handled separately: each one is labelled energetic / mixed / calm with a timeline, so
-  you can pick one for the right moment of the day.
+  you can pick one for the right moment of the day ([see below](#sets)).
 - **Your own genres**: label a few tracks in the page and a small model learns your vocabulary and tags the rest.
 - **Your posts and reposts** are fetched too; the Source filter picks likes, posts and/or reposts.
 - **Refresh likes** in the served page fetches new likes, analyzes them and rebuilds, without the terminal.
@@ -20,6 +24,12 @@ Audio is streamed in short 30 s windows and never written to disk; only tags and
 It only reads public data: no login, and it never likes, unlikes, follows or posts anything. The one exception is
 the script you paste into your browser yourself: it creates private playlists (see [Playlists](#playlists)), or
 puts one of yours in a new order (see [Set planner](#set-planner)).
+
+### Sets
+
+![Sets, each with a bar chart of its energy over time](docs/sets.jpg)
+
+*The bars show a set's energy from start to end: orange is energetic, blue is calm. These sets are made up too.*
 
 ## Setup
 
