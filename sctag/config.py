@@ -9,9 +9,23 @@ import os
 import threading
 from pathlib import Path
 
-HOME = Path(os.environ.get("SCTAG_HOME") or Path.cwd()).resolve()
+_home = Path(os.path.abspath(os.environ.get("SCTAG_HOME") or Path.cwd()))
+HOME = _home.resolve()
 DATA = HOME / "data"  # everything about your likes: personal, not in git
-MODELS = HOME / "models"  # Essentia models, downloaded by `sctag models`
+
+
+def owner_of(home):
+    """Whose computer this is: the folder that added `home` as another user (<owner>/data/users/<name>, see users.py),
+    else `home` itself."""
+    if len(home.parents) > 2 and home.parent == home.parents[2] / "data" / "users":
+        settings = home.parents[2] / "data" / "settings.json"
+        if settings.exists() and home.name in (json.loads(settings.read_text()).get("users") or {}):
+            return home.parents[2].resolve()
+    return home.resolve()
+
+
+OWNER = owner_of(_home)
+MODELS = OWNER / "models"  # Essentia models, downloaded by `sctag models`
 ANALYSIS = DATA / "analysis"  # <kind>/<id>.json (tags), .npz (embeddings), .error (failed attempt)
 LIKES = DATA / "likes.json"
 PORT = 8917  # of `sctag serve`; not 8765, which another app uses
@@ -25,7 +39,9 @@ PLAYLISTS_SCRIPT = DATA / "playlists_browser.js"  # makes them: paste it in the 
 # Your settings, editable by hand: {"username": "...", "liked_since": "YYYY-MM-DD"}. `sctag run` / `fetch` save the
 # username (the Refresh button uses it) and --since; likes and reposts older than liked_since are skipped.
 # `sctag phone` adds "phone_host": the address, besides this machine's own, that `sctag serve` answers to.
+# "users" are the other people here (see users.py).
 SETTINGS = DATA / "settings.json"
+_saving = threading.Lock()
 
 
 @contextlib.contextmanager
@@ -52,7 +68,14 @@ def settings():
 
 def save_settings(**changes):
     DATA.mkdir(exist_ok=True)
-    write_text(SETTINGS, json.dumps({**settings(), **changes}, indent=1, ensure_ascii=False))
+    with _saving:
+        write_text(SETTINGS, json.dumps({**settings(), **changes}, indent=1, ensure_ascii=False))
+
+
+def phone_host():
+    """The address, besides this machine's own, that `sctag serve` answers to: the same for everyone here."""
+    path = SETTINGS if OWNER == HOME else OWNER / "data" / "settings.json"
+    return json.loads(path.read_text()).get("phone_host") if path.exists() else None
 
 
 def report_path(kind):

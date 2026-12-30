@@ -90,7 +90,7 @@ def cmd_report(args):
 def cmd_serve(args):
     from .serve import serve
 
-    serve(args.port)
+    serve(args.port, args.with_parent)
 
 
 def cmd_phone(args):
@@ -103,6 +103,31 @@ def cmd_phone(args):
         return
     host = phone.allow(args.name)
     print(PHONE_STEPS.format(host=host, port=args.port, tailscale=exe))
+
+
+def cmd_users(args):
+    from . import phone, users
+    from .config import phone_host, settings
+
+    try:
+        if args.action == "add":
+            name = users.add(args.name)
+            print(
+                f"Added {name}. If sctag serve is running, open Users in the page, or restart it, to start their app."
+            )
+        elif args.action == "remove":
+            name = users.remove(args.name)
+            print(f"{name} is no longer served. Their likes and labels are still in {users.folder(name)}.")
+    except ValueError as e:
+        raise SystemExit(f"sctag users: {e}") from None
+    host, passed_on = phone_host(), phone.passed_on()
+    print(f"{settings().get('username') or 'you'} (you)")
+    for name, port in users.known().items():
+        print(f"{name}\n  http://127.0.0.1:{port}")
+        if host and passed_on.get(port) == port:
+            print(f"  https://{host}:{port}")
+        elif host:
+            print(f"  not on phones yet. Run:  {' '.join(phone.command(port))}")
 
 
 def cmd_playlists(args):
@@ -199,7 +224,16 @@ def parser():
 
     c = sub.add_parser("serve", help="open the reports with live search and labelling")
     c.add_argument("--port", type=int, default=PORT, help=f"default: {PORT}")
+    c.add_argument("--with-parent", action="store_true", help=argparse.SUPPRESS)  # how it starts the other users'
     c.set_defaults(func=cmd_serve)
+
+    c = sub.add_parser("users", help="other people here, each with their own likes; list, add or remove them")
+    g = c.add_subparsers(dest="action", metavar="action")
+    a = g.add_parser("add", help="add someone; Users in the served page does the same")
+    a.add_argument("name", help="their SoundCloud username (the part after soundcloud.com/)")
+    a = g.add_parser("remove", help="stop serving someone; their likes and labels stay on disk")
+    a.add_argument("name")
+    c.set_defaults(func=cmd_users)
 
     c = sub.add_parser("phone", help="use the page as an app on your phone, over Tailscale")
     c.add_argument("name", nargs="?", help="this computer's Tailscale name (default: ask Tailscale)")

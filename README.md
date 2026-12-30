@@ -115,12 +115,39 @@ deletes labels that are still waiting.
 `sctag serve` keeps listening on your computer only. Everyone on your Tailscale network can open the page and change
 labels, so mind who you share it with. Use `tailscale serve`, never `tailscale funnel`, which would make it public.
 Tailscale's HTTPS certificates put your computer's Tailscale name (not your library) in a public log. To undo:
-`sctag phone --off` and `tailscale serve reset`.
+`sctag phone --off` and `tailscale serve reset`. To let someone in with their own likes instead of yours, see
+[More people](#more-people).
 
 "tailscale: command not found" on a Mac: the app doesn't add the command to the terminal. Use the full path, as
 `sctag phone` prints it: `/Applications/Tailscale.app/Contents/MacOS/Tailscale serve status`. If the phone can't reach
 the address, that status should list it with the port of `sctag serve` (8917; 8765 in older versions: run `sctag phone`
 again and the command it prints), `sctag serve` should be running, and other VPNs should be off on both.
+
+## More people
+
+Someone else can use your computer for their own SoundCloud likes. Open **Users** in the page and add their SoundCloud
+username, or run `sctag users add <username>` (`sctag users` lists everyone, `sctag users remove <username>` stops
+serving them and keeps their data). Their likes need to be public.
+
+They get an app of their own, at your address with another port (8918, then 8919...), with their own likes, labels,
+genres and set plans, in `data/users/<username>/`. Only the audio models are shared. `sctag serve` starts and stops
+their servers with yours. If you ran `sctag phone`, adding someone also makes their address reachable over Tailscale;
+if that needs something from you, the page shows the command to run.
+
+On their phone, they install Tailscale with an account of their own, and you share your computer with them from
+[Tailscale's list of machines](https://login.tailscale.com/admin/machines). Then they open their address: on an iPhone
+in Safari, then Share → *Add to Home Screen*. *Refresh likes* starts the analysis, on your computer.
+
+There are no passwords: sharing your computer opens all its ports to them, your own page included. To let them reach
+only theirs, limit `autogroup:shared` to its port in Tailscale's *Access controls*, and remove the rule that allows
+everything to everyone:
+
+```json
+"grants": [
+  {"src": ["autogroup:member"], "dst": ["*"], "ip": ["*"]},
+  {"src": ["autogroup:shared"], "dst": ["*"], "ip": ["tcp:8918"]}
+]
+```
 
 ## Set planner
 
@@ -131,9 +158,10 @@ Put a SoundCloud playlist in order for a DJ set, on your computer or your phone.
    Share button). The planner works on a copy: nothing changes on SoundCloud yet.
 2. **Move tracks** by their handle (with a mouse, by any part of the row), with the arrow keys, or to a position you
    type. Undo takes back moves.
-3. **Not sure about a track?** *Move to reserve* (the arrow in its row, or *To reserve* after tapping it), or drag it
-   below the *Reserve* line. The reserve doesn't count in the set's length and graph. *Back into the set* puts a track
-   at the end of the set.
+3. **Not sure about a track?** Move it to the reserve: the arrow in its row, or *To reserve* after tapping it. The
+   reserve is a panel at the side: open it with the *Reserve* button, or by swiping left. It doesn't count in the
+   set's length and graph. To **swap**, swipe a track of the set to the left and tap the one that takes its place; or
+   tap one in the reserve first, then the one it replaces. You can also drag one to its place by its handle.
 4. **Tag them**: tap a track and pick opener, calm, groovy, crescendo, energetic, peak or closer, or type your own. The
    graph on top shows the BPM over the set, coloured by tag.
 5. **BPM**: tracks you liked have theirs already; *Measure the BPM* does the others. Detection is often off by half
@@ -236,7 +264,8 @@ sctag/
   report.py             builds the HTML reports
   report_template.html  the report page
   phone.py              allows your phone in, over Tailscale
-  app/                  the set planner page, and what makes it all an installable app: icons, manifest, service worker
+  users.py              more people, each with their own data and server
+  app/                  the set planner and users pages, and what makes it all an installable app: icons, manifest, service worker
   serve.py              local server: live search, labelling, retrain, refresh
   setplan.py            the set planner: a playlist's order, your tags and BPMs
   playlists.py          your picked tags -> private SoundCloud playlists

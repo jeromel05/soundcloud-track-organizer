@@ -17,7 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from .config import KINDS, LABELS, LIKES, PORT, report_path, settings, write_text
+from .config import HOME, KINDS, LABELS, LIKES, OWNER, PORT, phone_host, report_path, settings, write_text
 from .search import Index, best
 
 log = logging.getLogger(__name__)
@@ -25,6 +25,7 @@ PAGES = {f"/{report_path(k).name}": k for k in KINDS}
 APP = Path(__file__).parent / "app"  # what makes the page installable on a phone, and usable offline
 APP_FILES = {
     "/planner.html": "text/html; charset=utf-8",
+    "/users.html": "text/html; charset=utf-8",
     "/sw.js": "text/javascript",
     "/manifest.webmanifest": "application/manifest+json",
     "/icon-192.png": "image/png",
@@ -239,7 +240,17 @@ def read_labels():
     return json.loads(LABELS.read_text()) if LABELS.exists() else {}
 
 
-def make_handler(state):
+def manifest():
+    """Someone else's app has their name on it, to tell it from yours on the same phone."""
+    text = (APP / "manifest.webmanifest").read_text()
+    if OWNER == HOME or not (name := saved_username()):
+        return text
+    return json.dumps({**json.loads(text), "name": f"{name}'s likes", "short_name": name}, ensure_ascii=False)
+
+
+def make_handler(state, users=None):
+    """`users`: the other people's servers (see users.py), if this is the one that starts them."""
+
     class Handler(BaseHTTPRequestHandler):
         def send(self, code, body, ctype, headers=()):
             self.send_response(code)
@@ -273,7 +284,7 @@ def make_handler(state):
             """Only answer to this machine's own names, and the one you allowed with `sctag phone`: another site's
             name pointed at 127.0.0.1 (DNS rebinding) would get around the browser's same-origin rules."""
             host = urlparse(f"//{self.headers.get('Host', '')}").hostname
-            if host in ("127.0.0.1", "localhost", "::1") or (host and host == settings().get("phone_host")):
+            if host in ("127.0.0.1", "localhost", "::1") or (host and host == phone_host()):
                 return True
             self.send(403, b"open this page as http://127.0.0.1 or http://localhost, or run: sctag phone", "text/plain")
             return False
@@ -294,6 +305,11 @@ def make_handler(state):
                     from .report import empty_page
 
                     self.send(200, empty_page(kind).encode(), "text/html; charset=utf-8")
+            elif u.path == "/manifest.webmanifest":
+                self.send(200, manifest().encode(), APP_FILES[u.path])
+            elif u.path == "/api/users" and users:
+                users.sync()
+                self.json(users.view())
             elif u.path in APP_FILES:
                 self.file(APP / u.path[1:], APP_FILES[u.path])
             elif u.path == "/api/labels":
@@ -302,7 +318,9 @@ def make_handler(state):
                 self.json(state.genres())
             elif u.path == "/api/refresh":
                 fetched = LIKES.stat().st_mtime if LIKES.exists() else None
-                self.json({**state.job, "fetched_at": fetched, **settings()})
+                self.json(
+                    {**state.job, "fetched_at": fetched, **settings(), "users": bool(users), "guest": OWNER != HOME}
+                )
             elif u.path in ("/api/plan", "/api/plan/own", "/api/plan/script"):
                 from . import setplan
 
@@ -377,6 +395,21 @@ def make_handler(state):
                 except Exception as e:
                     log.exception("the set planner failed")
                     self.send(500, repr(e).encode(), "text/plain; charset=utf-8")
+            elif self.path == "/api/users" and users:
+                from .users import add, remove
+
+                try:
+                    edit = {"add": add, "remove": remove}.get(body.get("action"))
+                    if not edit:
+                        raise ValueError(f"unknown action {body.get('action')!r}")
+                    edit(str(body.get("name") or ""))
+                    users.sync()
+                    self.json(users.view())
+                except ValueError as e:
+                    self.send(400, str(e).encode(), "text/plain; charset=utf-8")
+                except Exception as e:
+                    log.exception("changing the users failed")
+                    self.send(500, repr(e).encode(), "text/plain; charset=utf-8")
             elif self.path == "/api/rebuild":
                 if state.refreshing:
                     return self.send(409, b"a refresh is running", "text/plain")
@@ -390,16 +423,21 @@ def make_handler(state):
                 self.send(404, b"not found", "text/plain")
 
         def log_message(self, fmt, *args):
-            polled = ("/api/refresh", "/api/pending", "/api/plan")
+            polled = ("/api/refresh", "/api/pending", "/api/plan", "/api/users")
             if "/api/" in self.path and not self.path.startswith(polled):
                 log.info("%s %s", self.command, self.path[:80])
 
     return Handler
 
 
-def serve(port=PORT):
+def serve(port=PORT, with_parent=False):
+    from .users import Servers, end_with_parent
+
+    if with_parent:
+        end_with_parent()
+    users = Servers() if OWNER == HOME else None
     try:
-        server = ThreadingHTTPServer(("127.0.0.1", port), make_handler(State()))
+        server = ThreadingHTTPServer(("127.0.0.1", port), make_handler(State(), users))
     except OSError as e:
         if e.errno != errno.EADDRINUSE:
             raise
@@ -408,7 +446,13 @@ def serve(port=PORT):
             f"For another port:  sctag serve --port {port + 1}"
         ) from e
     log.info("http://127.0.0.1:%d  (ctrl-c to stop)", port)
-    if host := settings().get("phone_host"):
+    if (host := phone_host()) and users:
         log.info("on your phone: https://%s", host)
-    with contextlib.suppress(KeyboardInterrupt):
-        server.serve_forever()
+    if users:
+        threading.Thread(target=users.sync, daemon=True).start()
+    try:
+        with contextlib.suppress(KeyboardInterrupt):
+            server.serve_forever()
+    finally:
+        if users:
+            users.stop()

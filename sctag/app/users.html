@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f6f6f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#151518" media="(prefers-color-scheme: dark)">
+<title>Users · SoundCloud likes</title>
+<link rel="icon" href="/icon-192.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<style>
+/* same look as the report page (report_template.html) */
+:root { color-scheme: light dark;
+  --bg: #fff; --side: #f6f6f7; --panel: #fff; --fill: #f0f0f2; --fill-2: #e5e5e9; --line: #e5e5e9;
+  --ink: #131316; --muted: #5b5d66; --faint: #62646d; --mid: #b9bbc4;
+  --accent: #c23e00; --on-accent: #fff; --tint: #fff1ea; --hot: #ff5500;
+  --t-calm: #257de0; --t-groovy: #00b894; --t-crescendo: #f2a600; --t-energetic: #ec4647; --t-peak: var(--ink); --t-other: #7c7e88;
+  --shadow: 0 12px 40px rgba(15,15,25,.16), 0 2px 6px rgba(15,15,25,.08); --r: 8px; --dock: 0px; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #0f0f11; --side: #151518; --panel: #19191d; --fill: #232328; --fill-2: #303037; --line: #29292f;
+    --ink: #f3f3f5; --muted: #a9abb4; --faint: #8d8f99; --mid: #565862;
+    --accent: #ff7433; --on-accent: #1c0900; --tint: #2e1a10; --hot: #ff6a1f;
+    --t-calm: #338ced; --t-groovy: #00a888; --t-crescendo: #c49200; --t-energetic: #e2484f; --t-other: #9a9ca6;
+    --shadow: 0 16px 48px rgba(0,0,0,.6), 0 0 0 1px #29292f; }
+}
+* { box-sizing: border-box; min-width: 0; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--ink); -webkit-font-smoothing: antialiased;
+  font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif; }
+h1, h2, p, ol { margin: 0; padding: 0; }
+h1 { font-size: 17px; letter-spacing: -.01em; }
+a { color: var(--accent); text-decoration: none; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; display: block; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sub { color: var(--muted); }
+.num { font-variant-numeric: tabular-nums; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 38px; border: 1px solid var(--line); background: var(--panel);
+  padding: 0 13px; border-radius: var(--r); white-space: nowrap; font-weight: 500; }
+.btn svg { width: 16px; height: 16px; }
+.btn:hover:not(:disabled) { background: var(--fill); }
+.btn:disabled { opacity: .5; cursor: default; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+.btn.primary:hover:not(:disabled) { background: var(--accent); filter: brightness(1.08); }
+.btn.link { border: 0; background: none; color: var(--accent); padding: 0 6px; min-height: 28px; }
+.icon { width: 38px; height: 38px; display: inline-grid; place-items: center; border: 0; background: none; border-radius: var(--r); color: var(--muted); flex: none; }
+.icon:hover:not(:disabled) { background: var(--fill); color: var(--ink); }
+.icon:disabled { opacity: .35; cursor: default; }
+.field { min-height: 38px; padding: 0 12px; border-radius: var(--r); border: 1px solid var(--line); background: var(--panel); width: 100%; }
+.field::placeholder { color: var(--faint); opacity: 1; }
+
+header { background: var(--side); border-bottom: 1px solid var(--line); }
+header > div, main { max-width: 640px; margin: 0 auto; padding: 0 20px; }
+.top { display: flex; align-items: center; gap: 10px; height: 56px; }
+main { padding-block: 20px 60px; display: grid; gap: 28px; }
+h2 { font-size: 15px; margin-bottom: 8px; }
+#list { list-style: none; padding: 0; border-top: 1px solid var(--line); }
+#list li { border-bottom: 1px solid var(--line); padding: 14px 0; display: grid; gap: 8px; }
+.who { display: flex; align-items: center; gap: 8px; }
+.who b { font-size: 16px; overflow: hidden; text-overflow: ellipsis; }
+.who .btn { margin-left: auto; }
+.address { overflow-wrap: anywhere; }
+.note { background: var(--tint); border-radius: var(--r); padding: 10px 12px; font-size: 13px; display: grid; gap: 6px; }
+code { font: 12.5px/1.5 ui-monospace, Menlo, monospace; overflow-wrap: anywhere; user-select: all; -webkit-user-select: all; }
+form { display: flex; gap: 8px; }
+form + .sub { margin-top: 8px; font-size: 13px; }
+ol { margin-left: 20px; display: grid; gap: 8px; }
+#toast { position: fixed; z-index: 9; left: 50%; bottom: 24px; transform: translateX(-50%); width: max-content; max-width: min(520px, 92vw); background: var(--ink);
+  color: var(--bg); padding: 12px 18px; border-radius: 10px; box-shadow: var(--shadow); font-weight: 500; }
+@media (max-width: 640px) { header > div, main { padding-inline: 14px; } .field { font-size: 16px; } }
+</style>
+</head>
+<body>
+<svg hidden><defs>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
+  <symbol id="i-bin" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6.500 7l1 13h9l1-13M10 11v5M14 11v5"/></symbol>
+</defs></svg>
+<header><div class="top"><a class="icon" href="/report_tracks.html" title="Back to your likes" aria-label="Back to your likes"><svg><use href="#i-back"/></svg></a><h1>Users</h1></div></header>
+<main>
+  <p class="sub">Everyone has their own likes, labels and set plans, in an app of their own. Your computer does the work for all of them.</p>
+  <section><ul id="list" aria-label="Users"><li class="sub">Loading…</li></ul></section>
+  <section><h2>Add someone</h2>
+    <form id="add"><input class="field" id="name" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Their SoundCloud username" aria-label="Their SoundCloud username" required><button class="btn primary">Add</button></form>
+    <p class="sub">The part after soundcloud.com/ in their profile’s address. Their likes need to be public.</p></section>
+  <section id="how" hidden><h2>On their phone</h2>
+    <ol><li>They install Tailscale and log in with an account of their own.</li>
+      <li>You share this computer with them in <a href="https://login.tailscale.com/admin/machines" target="_blank" rel="noopener">Tailscale’s list of machines</a>: the menu next to it, then Share.</li>
+      <li>With Tailscale on, they open their address from the list above.</li>
+      <li>To install it: on an iPhone, open it in Safari, then Share → Add to Home Screen. On Android, open it in Chrome, then menu → Add to Home screen.</li>
+      <li>They press <b>Refresh likes</b>. The first time takes hours for a large library, with your computer on. The set planner works right away.</li></ol></section>
+</main>
+<div id="toast" role="status" hidden></div>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+let toastTimer;
+function toast(text) { $("#toast").textContent = text; $("#toast").hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => $("#toast").hidden = true, 7000); }
+async function api(post) {
+  let res, text;
+  try {
+    res = await fetch("/api/users", { ...(post && { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(post) }), signal: AbortSignal.timeout(90000) });
+    text = await res.text();
+  } catch { throw new Error("Your computer can’t be reached."); }
+  if ([403, 404, 502, 503, 504].includes(res.status)) throw new Error("Your computer can’t be reached.");
+  if (!res.ok) throw new Error(text[0].toUpperCase() + text.slice(1) + ".");
+  return JSON.parse(text);
+}
+const local = /^(localhost|127\.\d+\.\d+\.\d+|\[::1\])$/.test(location.hostname);
+const address = (u, host) => host && !u.command ? `https://${host}:${u.port}` : `http://127.0.0.1:${u.port}`;
+function draw({ me, users, host }) {
+  $("#how").hidden = !users.length;
+  $("#list").innerHTML = `<li><div class="who"><b>${esc(me || "You")}</b><span class="sub">you</span></div></li>` + users.map(u => {
+    const a = address(u, host), here = local ? `http://127.0.0.1:${u.port}` : a;
+    return `<li><div class="who"><b>${esc(u.name)}</b><button class="btn" data-copy="${esc(a)}">Copy address</button>
+      <button class="icon" style="margin:0" data-remove="${esc(u.name)}" title="Remove" aria-label="Remove ${esc(u.name)}"><svg><use href="#i-bin"/></svg></button></div>
+      <a class="address" href="${esc(here)}/" target="_blank" rel="noopener">${esc(a)}</a>
+      ${u.running ? "" : `<p class="note">Their app didn’t start. The terminal of <b>sctag serve</b> says why.</p>`}
+      ${host ? "" : `<p class="note">Only on this computer. To use it on phones, run <code>sctag phone</code> in the terminal first.</p>`}
+      ${u.command ? `<p class="note">Not on phones yet. Run this in the terminal of your computer: <code>${esc(u.command)}</code></p>` : ""}</li>`;
+  }).join("");
+}
+$("#add").onsubmit = async e => {
+  e.preventDefault();
+  const b = $("#add .btn"), name = $("#name").value; b.disabled = true; b.textContent = "Adding…";
+  try { draw(await api({ action: "add", name })); $("#name").value = ""; toast("Added. Their app has its own address, in the list."); } catch (e) { toast(e.message); }
+  b.disabled = false; b.textContent = "Add";
+};
+$("#list").onclick = async e => {
+  const { copy, remove } = e.target.closest("button")?.dataset || {};
+  if (copy) { try { await navigator.clipboard.writeText(copy); toast("Address copied."); } catch { toast("The browser didn’t allow copying."); } }
+  if (remove && confirm(`Remove ${remove}? Their app stops working. Their labels and set plans stay on your computer, for if you add them again.`)) {
+    try { draw(await api({ action: "remove", name: remove })); } catch (e) { toast(e.message); }
+  }
+};
+api().then(draw, e => { $("#list").innerHTML = `<li class="sub">${esc(e.message)}</li>`; });
+</script>
+</body>
+</html>
