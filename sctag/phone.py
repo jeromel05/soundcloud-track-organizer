@@ -34,6 +34,41 @@ def tailscale_name():
     return (status.get("Self") or {}).get("DNSName", "").rstrip(".").lower() or None
 
 
+def passed_on():
+    """{port on your Tailscale network: port here} of what `tailscale serve` passes on over HTTPS; other apps' too, with
+    None for what isn't a whole port of this machine."""
+    exe = tailscale()
+    if not exe:
+        return {}
+    try:
+        args = [exe, "serve", "status", "--json"]
+        out = subprocess.run(args, capture_output=True, text=True, timeout=15, check=True).stdout
+        status = json.loads(out)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return {}
+    ports = {int(p): None for p in status.get("TCP") or {}}
+    for address, web in (status.get("Web") or {}).items():
+        proxy = ((web.get("Handlers") or {}).get("/") or {}).get("Proxy") or ""
+        if m := re.fullmatch(r"http://(?:127\.0\.0\.1|localhost):(\d+)/?", proxy):
+            ports[int(address.rsplit(":", 1)[1])] = int(m.group(1))
+    return ports
+
+
+def command(port, on=True):
+    """What makes `port` of this machine reachable for your devices, as https://<this computer's name>:<port>."""
+    exe = tailscale() or "tailscale"
+    return [exe, "serve", "--bg", f"--https={port}", str(port)] if on else [exe, "serve", f"--https={port}", "off"]
+
+
+def pass_on(port, on=True):
+    """Run it. False if that didn't work, for instance because Tailscale first wants an answer from you."""
+    try:
+        subprocess.run(command(port, on), capture_output=True, stdin=subprocess.DEVNULL, timeout=20, check=True)
+        return True
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 def allow(name=None):
     """Save the address `sctag serve` accepts besides this machine's own, and return it."""
     name = (name or tailscale_name() or "").strip().lower().rstrip(".")
