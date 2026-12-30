@@ -12,7 +12,7 @@ import threading
 
 import numpy as np
 from sklearn.linear_model import LogisticRegression
-from sklearn.model_selection import StratifiedKFold, cross_val_predict
+from sklearn.model_selection import StratifiedGroupKFold, cross_val_predict
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
@@ -55,6 +55,22 @@ def cutoff(y, p):
     return float(p[order[ok[-1] + 2]]) if len(ok) else None
 
 
+def artist_of(r):
+    """The SoundCloud account a track is from. Not the name shown: accounts change theirs, and two can share one."""
+    account = (r.get("url") or "").partition("soundcloud.com/")[2].partition("/")[0]
+    return account or r.get("artist") or str(r["id"])
+
+
+def artist_folds(y, artists):
+    """[(training rows, test rows)] for cross-validation, with each artist on one side only: a model that recognizes an
+    artist looks better than it is on new ones. None if this can't test the genre, because one artist has all of it."""
+    if (n := min(5, len(set(artists)))) < 2:
+        return None
+    folds = StratifiedGroupKFold(n, shuffle=True, random_state=0).split(y, y, artists)
+    folds = [(train, test) for train, test in folds if len(test)]
+    return folds if all(0 < y[train].sum() < len(train) for train, _ in folds) else None
+
+
 def training_genres(recs, labels):
     aliases = audio_aliases()
     return [track_genres(r, labels, aliases) for r in recs]
@@ -68,7 +84,9 @@ def genre_model(recs, clap, effnet, labels):
     """A GenreModel, trained again only if the labelled tracks or their genres changed since the last time."""
     y_sets = training_genres(recs, labels)
     lab = np.array([s is not None for s in y_sets], dtype=bool)
-    h = hashlib.sha256(repr([sorted(s) for s in y_sets if s is not None]).encode())
+    h = hashlib.sha256(
+        repr([(sorted(s), artist_of(r)) for s, r in zip(y_sets, recs, strict=True) if s is not None]).encode()
+    )
     for x in (clap[lab], effnet[lab]):
         h.update(x.tobytes())
     with _last_lock:
@@ -83,9 +101,9 @@ class GenreModel:
     """Trained on construction; scores are probability / cutoff, so >= 1 means "tag it"."""
 
     def __init__(self, recs, clap, effnet, labels):
-        self._train(training_genres(recs, labels), clap, effnet)
+        self._train(training_genres(recs, labels), [artist_of(r) for r in recs], clap, effnet)
 
-    def _train(self, y_sets, clap, effnet):
+    def _train(self, y_sets, artists, clap, effnet):
         lab = np.array([s is not None for s in y_sets], dtype=bool)
         if not lab.any():  # nothing to learn from
             self.genres, self.full, self.clap_only = [], ([], np.zeros(0)), ([], np.zeros(0))
@@ -99,21 +117,22 @@ class GenreModel:
             key=lambda g: -counts[g],
         )
         Y = np.array([[g in (s or ()) for g in self.genres] for s in y_sets], dtype=bool).reshape(len(y_sets), -1)[lab]
-        self.full = self._fit(self.features(clap, effnet)[lab], Y)
-        self.clap_only = self._fit(unit(clap)[lab], Y)
+        artists = np.array(artists)[lab]
+        self.full = self._fit(self.features(clap, effnet)[lab], Y, artists)
+        self.clap_only = self._fit(unit(clap)[lab], Y, artists)
 
     @staticmethod
     def features(clap, effnet):
         return np.hstack([unit(clap), unit(effnet)])
 
     @staticmethod
-    def _fit(X, Y):
+    def _fit(X, Y, artists):
         models, cuts = [], []
-        folds = StratifiedKFold(5, shuffle=True, random_state=0)
         for y in Y.T:
             clf = make_pipeline(StandardScaler(), LogisticRegression(C=0.05, max_iter=2000, class_weight="balanced"))
-            cv = cross_val_predict(clf, X, y, cv=folds, method="predict_proba", n_jobs=-1)[:, 1]
-            cuts.append(cutoff(y, cv))
+            if folds := artist_folds(y, artists):
+                cv = cross_val_predict(clf, X, y, cv=folds, method="predict_proba", n_jobs=-1)[:, 1]
+            cuts.append(cutoff(y, cv) if folds else None)
             models.append(clf.fit(X, y))
         return models, np.array([np.inf if c is None else c for c in cuts])
 
