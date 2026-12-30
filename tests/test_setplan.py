@@ -132,6 +132,22 @@ def test_an_old_order_from_a_phone_cannot_lose_tracks(state):
     assert order[:3] == [60, 2, 1] and sorted(order) == list(range(1, 61))
 
 
+def test_the_reserve_stays_last_and_new_tracks_join_the_set(state, soundcloud):
+    state.edit_plan({"action": "order", "id": "55", "order": list(range(1, 61)), "reserve": [2, 1, 999]})
+    pl = state.plan()["playlists"][0]
+    assert pl["order"] == [*range(3, 61), 1, 2] and pl["reserve"] == [1, 2]
+    state.edit_plan({"action": "order", "id": "55", "order": [1, 5, 4]})  # a page from before the reserve
+    pl = state.plan()["playlists"][0]
+    assert pl["order"][:2] == [5, 4] and pl["order"][-2:] == [1, 2] == pl["reserve"]
+    soundcloud["ids"] = [1, 3, 4, 70]
+    pl = state.edit_plan({"action": "update", "id": "55"})["playlists"][0]
+    assert pl["order"] == [4, 3, 70, 1] and pl["reserve"] == [1]
+    script = setplan.order_script(setplan.load(), "55")  # SoundCloud needs all of the playlist's tracks
+    assert json.dumps({"55": {"title": "warm-up", "order": [4, 3, 70, 1]}}) in script
+    state.edit_plan({"action": "order", "id": "55", "order": [1, 4, 3, 70], "reserve": []})
+    assert state.plan()["playlists"][0]["order"] == [1, 4, 3, 70]
+
+
 def test_changes_to_a_removed_playlist_are_ignored(state):
     state.edit_plan({"action": "track", "id": 1, "tags": ["peak"]})
     assert state.edit_plan({"action": "remove", "id": "55"})["playlists"] == []
@@ -145,6 +161,7 @@ def test_changes_to_a_removed_playlist_are_ignored(state):
     "body",
     [
         {"action": "order", "id": "55", "order": "321"},
+        {"action": "order", "id": "55", "order": [3, 2, 1], "reserve": 3},
         {"action": "track", "id": 1, "my_bpm": 9000},
         {"action": "track", "id": 1, "my_bpm": "fast"},
         {"action": "track", "id": 1, "tags": "calm"},

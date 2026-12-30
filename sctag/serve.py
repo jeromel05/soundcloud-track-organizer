@@ -120,8 +120,8 @@ class State:
         return {**setplan.view(setplan.load()), "job": self.job}
 
     def edit_plan(self, body):
-        """{action: add, link | update, id | order, id, order | track, id, tags?, my_bpm? | remove, id | measure, id}.
-        Returns the new plan, except after "order" and "track": the page shows those already."""
+        """{action: add, link | update, id | order, id, order, reserve? | track, id, tags?, my_bpm? | remove, id |
+        measure, id}. Returns the new plan, except after "order" and "track": the page shows those already."""
         from . import setplan
 
         action, key, read = body.get("action"), str(body.get("id")), None
