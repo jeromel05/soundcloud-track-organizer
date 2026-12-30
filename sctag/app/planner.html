@@ -543,6 +543,7 @@ function openSide(id = null) {
 }
 function closeSide() {
   if (!sideOpen) return;
+  if (drag) drop(false);  // the back button, or the phone turned, while you hold a track
   sideOpen = false; target = pick = null;
   if (drawnSpare.has(open)) open = null;
   keepPlace(() => { document.body.classList.remove("side"); render(); });
@@ -575,8 +576,8 @@ addEventListener("touchmove", e => {
   if (!swipe) return;
   const dx = e.touches[0].clientX - swipe.x, dy = Math.abs(e.touches[0].clientY - swipe.y), far = Math.abs(dx);
   if (!swipe.on && Math.max(far, dy) < 6) return;
-  const slides = sideOpen && swipe.row && press && (swipe.side ? dx < 0 : dx > 0);  // to the other list: also at a slant
-  if (!swipe.on && far < (slides ? .7 : 1.5) * dy) return swipe = null;  // it scrolls
+  const slides = sideOpen && swipe.row && press && (swipe.side ? dx < 0 : dx > 0);  // to the other list: also at a slant, but a thumb scrolls at a slant too
+  if (!swipe.on && far < (slides ? 1 : 1.5) * dy) return swipe = null;  // it scrolls
   swipe.on = true;
   if (e.cancelable) e.preventDefault();  // else the browser takes a quick swipe for a scroll, and your next tap for the end of it
   if (swipe.done) return;
@@ -766,7 +767,7 @@ function drop(keepIt) {
   if (keepIt) {  // where it is now, not a frame ago
     follow(performance.now());
     // a quick flick sideways counts, also when it didn't get all the way across
-    if (d.slid && d.zone === d.home && performance.now() - d.since < 400 && Math.abs(d.x - d.x0) > 40) { d.flick = true; cancelAnimationFrame(d.frame); follow(performance.now()); }
+    if (d.slid && d.zone === d.home && performance.now() - d.since < 400 && Math.abs(d.x - d.x0) > Math.max(40, Math.abs(d.y - d.y0))) { d.flick = true; cancelAnimationFrame(d.frame); follow(performance.now()); }
   }
   cancelAnimationFrame(d.frame);
   drag = press = null;
