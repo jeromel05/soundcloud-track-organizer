@@ -232,7 +232,8 @@ set energy) and [CLIP](https://huggingface.co/openai/clip-vit-base-patch32) for 
 2. **Title & tags** (`sctag/text_tags.py`): genre words and rapper names in the title, genre field and tags
    (a rapper's name on someone else's upload = "rap edit").
 3. **Genre model** (`sctag/classify.py`): learns 1 and 2 from the audio and guesses for the rest (shown with
-   a "?"). A genre is learned once 8 tracks have it and its guesses are precise enough.
+   a "?"). A genre is learned once 8 tracks have it and its guesses are precise enough on artists the model wasn't
+   trained on (so it needs tracks of more than one artist).
    Press "Retrain" in the page (or run `sctag report`) after labelling.
 
 **Set energy** compares each window to "energetic" and "calm" text prompts; a set is energetic or calm when
