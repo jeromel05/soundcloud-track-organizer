@@ -16,7 +16,7 @@ import urllib.request
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from urllib.parse import urlparse
 
-from .analyze import earlier_failure, is_drm, kind_of, load_overrides, measure_bpm
+from .analyze import earlier_failure, is_drm, kind_of, load_overrides, measure
 from .config import ANALYSIS, KINDS, SETPLAN, settings, write_text
 from .soundcloud import API, UA, Client, _paginate, slim_track
 
@@ -33,14 +33,18 @@ KEPT = ("id", "title", "artist", "url", "artwork_url", "duration_s", "full_durat
 HOSTS = ("soundcloud.com", "www.soundcloud.com", "m.soundcloud.com")
 SHORT_LINKS = "on.soundcloud.com"  # what the SoundCloud app shares
 MAX_BATCH = 50  # tracks per request
-MINE = ("tags", "my_bpm", "measured", "unmeasured")  # what a track keeps when its playlist is read again
-WORKERS = 3  # tracks whose BPM is measured at once
+# what a track keeps when its playlist is read again
+MINE = ("tags", "my_bpm", "measured", "unmeasured", "my_key", "key", "key_prob", "unkeyed")
+CAMELOT = re.compile(r"([1-9]|1[0-2])[AB]")  # a key as DJs write it, like 8A
+WORKERS = 3  # tracks measured at once
 
 
 def load():
     """{"playlists": {id: {id, title, url, order, reserve?, source}}, "tracks": {id: {..., tags?, my_bpm?, measured?}}};
     `reserve` are the tracks you aren't sure about, always the last ones of `order`; `source` is the order SoundCloud
-    had when it was last read, `measured` the BPM of a track that has no analysis."""
+    had when it was last read, `measured` the BPM of a track that has no analysis. `key` is the measured key (like
+    "8A"), `key_prob` how probable it is, `my_key` yours. `unmeasured` and `unkeyed` say why there's none: "drm",
+    "failed" or "none" (silence)."""
     return json.loads(SETPLAN.read_text()) if SETPLAN.exists() else {"playlists": {}, "tracks": {}}
 
 
@@ -170,6 +174,11 @@ def edit(plan, body):
             if bpm is not None and not (isinstance(bpm, int | float) and 20 <= bpm <= 400):
                 raise ValueError("a BPM is a number from 20 to 400")
             t["my_bpm"] = bpm
+        if "my_key" in body:
+            key = body["my_key"]
+            if key is not None and not (isinstance(key, str) and CAMELOT.fullmatch(key)):
+                raise ValueError("a key is a number from 1 to 12 with A or B, like 8A")
+            t["my_key"] = key
     elif action == "remove":
         plan["playlists"].pop(key, None)  # its tracks keep your tags, for when they're in another playlist
     else:
@@ -198,17 +207,18 @@ def with_bpm(track, overrides):
 
 
 def to_measure(plan, key):
-    """The tracks of a playlist whose BPM can still be measured."""
+    """The tracks of a playlist whose BPM or key can still be measured."""
     overrides = load_overrides()
     tracks = [with_bpm(t, overrides) for t in tracks_of(plan, key)]
-    return [t for t in tracks if not t.get("gone") and t.get("pending") in ("queued", "failed")]
+    can = [t for t in tracks if not t.get("gone") and t.get("pending") != "drm"]
+    return [t for t in can if "pending" in t or not t.get("key") and t.get("unkeyed") not in ("drm", "none")]
 
 
 def measure_all(tracks):
-    """Yields (track id, BPM or None, error message or None) as they come."""
+    """Yields (track id, what was found, error message or None) as they come: see measure()."""
     overrides = load_overrides()
     with ProcessPoolExecutor(min(WORKERS, len(tracks)), multiprocessing.get_context("spawn")) as pool:
-        jobs = {pool.submit(measure_bpm, t, kind_of(t, overrides)): t["id"] for t in tracks}
+        jobs = {pool.submit(measure, t, kind_of(t, overrides), "pending" in t): t["id"] for t in tracks}
         try:
             for job in as_completed(jobs):
                 yield jobs[job], *job.result()
@@ -216,9 +226,18 @@ def measure_all(tracks):
             pool.shutdown(cancel_futures=True)
 
 
-def set_measured(plan, track_id, bpm, error):
-    if t := plan["tracks"].get(str(track_id)):
-        t["measured"], t["unmeasured"] = bpm, error and ("drm" if is_drm(error) else "failed")
+def set_measured(plan, track_id, found, error):
+    if not (t := plan["tracks"].get(str(track_id))):
+        return
+    failure = error and ("drm" if is_drm(error) else "failed")
+    if "bpm" in found:
+        t["measured"], t["unmeasured"] = found["bpm"], None
+    elif failure and not t.get("measured"):  # it can have a BPM already, from before the keys
+        t["unmeasured"] = failure
+    if "key" in found:
+        t["key"], t["key_prob"], t["unkeyed"] = found["key"], found["key_prob"], None if found["key"] else "none"
+    elif failure:
+        t["unkeyed"] = failure
 
 
 def view(plan):

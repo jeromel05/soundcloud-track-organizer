@@ -12,6 +12,7 @@ license-files = ["LICENSE"]
 requires-python = ">=3.10"
 dependencies = [
     "essentia-tensorflow==2.1b6.dev1389",  # pre-release pin: a build known to work, Apple Silicon included
+    "keysh>=1.2,<2",  # finds the key of a track
     "numpy",
     "pillow",
     "scikit-learn<1.14",  # 1.14 removes LogisticRegression(C=...), used in classify.py

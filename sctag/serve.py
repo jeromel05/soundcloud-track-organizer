@@ -151,8 +151,9 @@ class State:
         return {**setplan.view(setplan.load()), "job": self.job}
 
     def edit_plan(self, body):
-        """{action: add, link | update, id | order, id, order, reserve? | track, id, tags?, my_bpm? | remove, id |
-        measure, id}. Returns the new plan, except after "order" and "track": the page shows those already."""
+        """{action: add, link | update, id | order, id, order, reserve? | track, id, tags?, my_bpm?, my_key? |
+        remove, id | measure, id}. Returns the new plan, except after "order" and "track": the page shows those
+        already."""
         from . import setplan
 
         action, key, read = body.get("action"), str(body.get("id")), None
@@ -181,18 +182,18 @@ class State:
         try:
             todo = setplan.to_measure(setplan.load(), key)
             job["total"] = len(todo)
-            for track_id, bpm, error in setplan.measure_all(todo) if todo else ():
+            for track_id, found, error in setplan.measure_all(todo) if todo else ():
                 with self.edits:
                     plan = setplan.load()
-                    setplan.set_measured(plan, track_id, bpm, error)
+                    setplan.set_measured(plan, track_id, found, error)
                     setplan.save(plan)
                 if error:
-                    log.warning("no BPM for track %s: %s", track_id, error[:200])
+                    log.warning("track %s couldn't be measured: %s", track_id, error[:200])
                 job["failed"] += error is not None
                 job["done"] += 1
             job["state"] = "done"
         except (Exception, SystemExit) as e:
-            log.exception("measuring the BPMs failed")
+            log.exception("measuring BPMs and keys failed")
             job.update(state="failed", error=repr(e))
 
     def rebuild(self, kinds=KINDS):
