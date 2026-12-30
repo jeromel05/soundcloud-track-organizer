@@ -39,7 +39,8 @@ PLAYLISTS_SCRIPT = DATA / "playlists_browser.js"  # makes them: paste it in the 
 # Your settings, editable by hand: {"username": "...", "liked_since": "YYYY-MM-DD"}. `sctag run` / `fetch` save the
 # username (the Refresh button uses it) and --since; likes and reposts older than liked_since are skipped.
 # `sctag phone` adds "phone_host": the address, besides this machine's own, that `sctag serve` answers to.
-# "users" are the other people here (see users.py).
+# "users" are the other people here (see users.py), "logins" the Tailscale logins that may open the app of each.
+# "owner": your own Tailscale logins, only needed if this computer isn't logged in to Tailscale as you (a tagged one).
 SETTINGS = DATA / "settings.json"
 _saving = threading.Lock()
 
@@ -66,16 +67,27 @@ def settings():
     return json.loads(SETTINGS.read_text()) if SETTINGS.exists() else {}
 
 
-def save_settings(**changes):
+def make_data():
+    """The data folder, closed to this computer's other accounts."""
     DATA.mkdir(exist_ok=True)
+    with contextlib.suppress(OSError):
+        DATA.chmod(0o700)
+
+
+def save_settings(**changes):
+    make_data()
     with _saving:
         write_text(SETTINGS, json.dumps({**settings(), **changes}, indent=1, ensure_ascii=False))
 
 
+def owner_settings():
+    path = SETTINGS if OWNER == HOME else OWNER / "data" / "settings.json"
+    return json.loads(path.read_text()) if path.exists() else {}
+
+
 def phone_host():
     """The address, besides this machine's own, that `sctag serve` answers to: the same for everyone here."""
-    path = SETTINGS if OWNER == HOME else OWNER / "data" / "settings.json"
-    return json.loads(path.read_text()).get("phone_host") if path.exists() else None
+    return owner_settings().get("phone_host")
 
 
 def report_path(kind):

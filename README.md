@@ -112,8 +112,9 @@ Open the app once while the computer is on to save its pages; it updates its cop
 the same track on both in the meantime, the label that waited on the phone wins. Clearing the browser's site data
 deletes labels that are still waiting.
 
-`sctag serve` keeps listening on your computer only. Everyone on your Tailscale network can open the page and change
-labels, so mind who you share it with. Use `tailscale serve`, never `tailscale funnel`, which would make it public.
+`sctag serve` keeps listening on your computer only, and over Tailscale it only answers to you: the login your computer
+uses there. Tailscale says [who is asking](https://tailscale.com/docs/features/tailscale-serve). Use `tailscale serve`,
+never `tailscale funnel`, which is for the whole internet.
 Tailscale's HTTPS certificates put your computer's Tailscale name (not your library) in a public log. To undo:
 `sctag phone --off` and `tailscale serve reset`. To let someone in with their own likes instead of yours, see
 [More people](#more-people).
@@ -136,11 +137,15 @@ if that needs something from you, the page shows the command to run.
 
 On their phone, they install Tailscale with an account of their own, and you share your computer with them from
 [Tailscale's list of machines](https://login.tailscale.com/admin/machines). Then they open their address: on an iPhone
-in Safari, then Share → *Add to Home Screen*. *Refresh likes* starts the analysis, on your computer.
+in Safari. The first time it asks them to wait: open **Users** and press *Let in* next to their login (or run
+`sctag users allow <username> <login>`). After that, Share → *Add to Home Screen* installs it, and *Refresh likes*
+starts the analysis, on your computer.
 
-There are no passwords: sharing your computer opens all its ports to them, your own page included. To let them reach
-only theirs, limit `autogroup:shared` to its port in Tailscale's *Access controls*, and remove the rule that allows
-everything to everyone:
+Only the logins you let in get into someone's app, and only you into yours. You can open theirs too: it's on your
+computer. What a phone saved for offline use stays on it after you stop them.
+
+Sharing your computer also opens its other ports to them, for whatever else runs there. To leave only their app, limit
+`autogroup:shared` to its port in Tailscale's *Access controls*, and remove the rule that allows everything to everyone:
 
 ```json
 "grants": [
@@ -282,6 +287,15 @@ pip install -e ".[dev]"
 pytest
 ruff check . && ruff format .
 ```
+
+## Privacy
+
+- Your likes, labels and plans stay in `data/` on your computer (closed to its other accounts, never in git), and on
+  the phones that use the app. The audio models run locally.
+- SoundCloud sees what any visitor of its site shows it: your computer reading your public profile and streaming the
+  tracks to analyze, and covers and the player loading in the page. The page doesn't tell it your address.
+- The pages can't load anything else, nor be shown inside another website.
+- Tailscale sees which of your devices connect, not what they say. Model downloads come from Hugging Face and Essentia.
 
 ## Limits
 

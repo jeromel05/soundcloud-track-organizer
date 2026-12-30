@@ -13,16 +13,46 @@ import json
 import logging
 import threading
 import time
+from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from .config import HOME, KINDS, LABELS, LIKES, OWNER, PORT, phone_host, report_path, settings, write_text
+from . import phone
+from .config import (
+    HOME,
+    KINDS,
+    LABELS,
+    LIKES,
+    OWNER,
+    PORT,
+    make_data,
+    phone_host,
+    report_path,
+    settings,
+    write_text,
+)
 from .search import Index, best
 
 log = logging.getLogger(__name__)
 PAGES = {f"/{report_path(k).name}": k for k in KINDS}
 APP = Path(__file__).parent / "app"  # what makes the page installable on a phone, and usable offline
+MAX_BODY = 5_000_000  # bytes of a request; the largest real one is the order of a long playlist
+SAFETY = {
+    # what the pages may load: themselves, covers and the player. So a title that got around the escaping could not send
+    # your data anywhere, and no other website can show the pages inside its own to trick you into clicking
+    "Content-Security-Policy": "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; "
+    "img-src 'self' data: https://*.sndcdn.com; connect-src 'self' https://*.sndcdn.com; "
+    "frame-src https://w.soundcloud.com; manifest-src 'self'; worker-src 'self'; form-action 'self'; "
+    "base-uri 'none'; frame-ancestors 'none'",
+    "Referrer-Policy": "no-referrer",  # covers and the player come from SoundCloud: it needn't know your address
+    "X-Content-Type-Options": "nosniff",
+}
+NOT_YOURS = """<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<meta name="color-scheme" content="light dark"><title>Not yet</title>
+<body style="font:16px/1.5 system-ui,sans-serif;max-width:32em;margin:15vh auto;padding:0 20px">
+<h1>{title}</h1><p>{text}</p>
+"""
 APP_FILES = {
     "/planner.html": "text/html; charset=utf-8",
     "/users.html": "text/html; charset=utf-8",
@@ -240,6 +270,22 @@ def read_labels():
     return json.loads(LABELS.read_text()) if LABELS.exists() else {}
 
 
+def refusal(login):
+    """What someone sees who may not open this app: (title, text)."""
+    name = saved_username() or "someone else"
+    if not login:
+        return "Who are you?", (
+            "Tailscale didn't say who is asking. On this computer itself, open http://127.0.0.1 with the port instead. "
+            'If it is logged in to Tailscale with a tag, put your own login in data/settings.json as "owner".'
+        )
+    if OWNER == HOME:
+        return f"This is the app of {name}", f"You are {login}. If you have an app here too, it has another address."
+    return "Almost there", (
+        f"This is the app of {name}, and you are {login}. The owner of this computer has to let you in first: "
+        "under Users, in their own app. Then open this page again."
+    )
+
+
 def manifest():
     """Someone else's app has their name on it, to tell it from yours on the same phone."""
     text = (APP / "manifest.webmanifest").read_text()
@@ -255,6 +301,8 @@ def make_handler(state, users=None):
         def send(self, code, body, ctype, headers=()):
             self.send_response(code)
             for name, value in headers:
+                self.send_header(name, value)
+            for name, value in SAFETY.items():
                 self.send_header(name, value)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
@@ -282,11 +330,25 @@ def make_handler(state, users=None):
 
         def local(self):
             """Only answer to this machine's own names, and the one you allowed with `sctag phone`: another site's
-            name pointed at 127.0.0.1 (DNS rebinding) would get around the browser's same-origin rules."""
+            name pointed at 127.0.0.1 (DNS rebinding) would get around the browser's same-origin rules. And over
+            Tailscale, only to the people this app is for."""
             host = urlparse(f"//{self.headers.get('Host', '')}").hostname
-            if host in ("127.0.0.1", "localhost", "::1") or (host and host == phone_host()):
+            here = host in ("127.0.0.1", "localhost", "::1")
+            if not here and not (host and host == phone_host()):
+                text = b"open this page as http://127.0.0.1 or http://localhost, or run: sctag phone"
+                self.send(403, text, "text/plain")
+                return False
+            login = phone.visitor(self.headers)
+            if (here and login is None) or phone.may_open(login):
                 return True
-            self.send(403, b"open this page as http://127.0.0.1 or http://localhost, or run: sctag phone", "text/plain")
+            if login and OWNER != HOME:
+                from .users import note_asked
+
+                note_asked(LABELS.parent, login)
+            title, text = refusal(login)
+            self.send(
+                403, NOT_YOURS.format(title=escape(title), text=escape(text)).encode(), "text/html; charset=utf-8"
+            )
             return False
 
         def do_GET(self):
@@ -319,7 +381,13 @@ def make_handler(state, users=None):
             elif u.path == "/api/refresh":
                 fetched = LIKES.stat().st_mtime if LIKES.exists() else None
                 self.json(
-                    {**state.job, "fetched_at": fetched, **settings(), "users": bool(users), "guest": OWNER != HOME}
+                    {
+                        **state.job,
+                        "fetched_at": fetched,
+                        **{k: v for k, v in settings().items() if k in ("username", "liked_since")},
+                        "users": bool(users),
+                        "guest": OWNER != HOME,
+                    }
                 )
             elif u.path in ("/api/plan", "/api/plan/own", "/api/plan/script"):
                 from . import setplan
@@ -364,7 +432,10 @@ def make_handler(state, users=None):
             if self.headers.get("Content-Type") != "application/json":
                 return self.send(415, b"json only", "text/plain")
             try:
-                body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+                size = int(self.headers.get("Content-Length") or 0)
+                if not 0 <= size <= MAX_BODY:
+                    return self.send(413, b"too large", "text/plain")
+                body = json.loads(self.rfile.read(size) or b"{}")
             except ValueError:
                 body = None
             if not isinstance(body, dict):
@@ -396,13 +467,21 @@ def make_handler(state, users=None):
                     log.exception("the set planner failed")
                     self.send(500, repr(e).encode(), "text/plain; charset=utf-8")
             elif self.path == "/api/users" and users:
-                from .users import add, remove
+                from .users import add, allow, block, remove
 
                 try:
-                    edit = {"add": add, "remove": remove}.get(body.get("action"))
-                    if not edit:
-                        raise ValueError(f"unknown action {body.get('action')!r}")
-                    edit(str(body.get("name") or ""))
+                    name, login = str(body.get("name") or ""), str(body.get("login") or "")
+                    match body.get("action"):
+                        case "add":
+                            add(name)
+                        case "remove":
+                            remove(name)
+                        case "allow":
+                            allow(name, login)
+                        case "block":
+                            block(name, login)
+                        case action:
+                            raise ValueError(f"unknown action {action!r}")
                     users.sync()
                     self.json(users.view())
                 except ValueError as e:
@@ -425,7 +504,7 @@ def make_handler(state, users=None):
         def log_message(self, fmt, *args):
             polled = ("/api/refresh", "/api/pending", "/api/plan", "/api/users")
             if "/api/" in self.path and not self.path.startswith(polled):
-                log.info("%s %s", self.command, self.path[:80])
+                log.info("%s %s", self.command, self.path.split("?")[0][:80])  # not what you searched for
 
     return Handler
 
@@ -435,6 +514,7 @@ def serve(port=PORT, with_parent=False):
 
     if with_parent:
         end_with_parent()
+    make_data()
     users = Servers() if OWNER == HOME else None
     try:
         server = ThreadingHTTPServer(("127.0.0.1", port), make_handler(State(), users))

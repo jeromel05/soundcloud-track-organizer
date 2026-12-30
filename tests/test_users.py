@@ -105,12 +105,35 @@ def test_phones_get_in_on_a_port_of_their_own(home):
     port = users.known()["anna"]
     assert port != config.PORT + 1 and home.passed == {443: 8917, config.PORT + 1: 3000, port: port}
     servers = users.Servers()
-    assert servers.view()["users"] == [{"name": "anna", "port": port, "running": False, "command": None}]
+    theirs = {"name": "anna", "port": port, "running": False, "command": None, "logins": [], "asked": []}
+    assert servers.view()["users"] == [theirs]
     del home.passed[port]
     assert servers.view()["users"][0]["command"] == f"ts serve --bg --https={port} {port}"
     home.passed[port] = 3000  # taken over since: not ours to turn off
     users.remove("anna")
     assert home.passed[port] == 3000
+
+
+def test_letting_someone_in(home):
+    users.add("anna")
+    with pytest.raises(ValueError):
+        users.allow("ben", "ben@example.com")
+    for wrong in ("", "anna", "a b@c.d"):
+        with pytest.raises(ValueError):
+            users.allow("anna", wrong)
+    users.note_asked(home.data / "users" / "anna" / "data", "anna@example.com")
+    view = users.Servers().view()["users"][0]
+    assert (view["asked"], view["logins"]) == (["anna@example.com"], [])
+    users.allow("anna", " Anna@Example.com ")
+    view = users.Servers().view()["users"][0]
+    assert (view["asked"], view["logins"]) == ([], ["anna@example.com"])
+    users.block("anna", "anna@example.com")
+    assert users.logins() == {"anna": []}
+    users.allow("anna", "anna@example.com")
+    users.remove("anna")
+    users.add("anna")
+    view = users.Servers().view()["users"][0]
+    assert (view["asked"], view["logins"]) == ([], [])  # added again: they have to be let in again
 
 
 def test_only_a_folder_that_was_added_belongs_to_someone(tmp_path):
@@ -144,17 +167,19 @@ def test_everyone_gets_a_server_that_ends_with_yours(tmp_path):
     anna = users.free_port({mine})
     (tmp_path / "data" / "users" / "anna" / "data").mkdir(parents=True)
     (tmp_path / "data" / "settings.json").write_text(
-        json.dumps({"username": "me", "phone_host": HOST, "users": {"anna": anna}})
+        json.dumps({"username": "me", "phone_host": HOST, "users": {"anna": anna}, "logins": {"anna": ["a@x.y"]}})
     )
     (tmp_path / "data" / "users" / "anna" / "data" / "settings.json").write_text('{"username": "anna"}')
     repo = str(Path(serve.__file__).parents[1])
     env = {**os.environ, "SCTAG_HOME": str(tmp_path), "PYTHONPATH": repo, "PATH": "/nowhere"}
     server = subprocess.Popen([sys.executable, "-m", "sctag", "serve", "--port", str(mine)], env=env)
 
-    def get(port, path, host="127.0.0.1"):
-        request = urllib.request.Request(f"http://127.0.0.1:{port}{path}", headers={"Host": host})
+    def get(port, path, host="127.0.0.1", **headers):
+        request = urllib.request.Request(f"http://127.0.0.1:{port}{path}", headers={"Host": host, **headers})
         with urllib.request.urlopen(request, timeout=20) as r:
             return json.loads(r.read())
+
+    as_anna = {"X-Forwarded-For": "100.64.0.9", "Tailscale-User-Login": "a@x.y"}
 
     def wait(port, up):
         until = time.time() + 20
@@ -165,9 +190,11 @@ def test_everyone_gets_a_server_that_ends_with_yours(tmp_path):
     try:
         wait(mine, True)
         assert [(u["name"], u["running"]) for u in get(mine, "/api/users")["users"]] == [("anna", True)]
-        me, them = get(mine, "/api/refresh"), get(anna, "/api/refresh", host=f"{HOST}:{anna}")
+        me, them = get(mine, "/api/refresh"), get(anna, "/api/refresh", f"{HOST}:{anna}", **as_anna)
         assert (me["username"], me["users"], me["guest"]) == ("me", True, False)
         assert (them["username"], them["users"], them["guest"]) == ("anna", False, True)
+        with pytest.raises(urllib.error.HTTPError, match="403"):
+            get(mine, "/api/refresh", HOST, **as_anna)
         with pytest.raises(urllib.error.HTTPError):  # only you decide who is here
             get(anna, "/api/users")
         server.send_signal(signal.SIGKILL)

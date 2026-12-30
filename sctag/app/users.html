@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#f6f6f7" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#151518" media="(prefers-color-scheme: dark)">
@@ -63,6 +64,9 @@ h2 { font-size: 15px; margin-bottom: 8px; }
 .who .btn { margin-left: auto; }
 .address { overflow-wrap: anywhere; }
 .note { background: var(--tint); border-radius: var(--r); padding: 10px 12px; font-size: 13px; display: grid; gap: 6px; }
+.ask, .login { display: flex; align-items: center; gap: 10px; justify-content: space-between; }
+.ask span, .login span { min-width: 0; overflow-wrap: anywhere; }
+.login { font-size: 13px; color: var(--muted); }
 code { font: 12.5px/1.5 ui-monospace, Menlo, monospace; overflow-wrap: anywhere; user-select: all; -webkit-user-select: all; }
 form { display: flex; gap: 8px; }
 form + .sub { margin-top: 8px; font-size: 13px; }
@@ -87,7 +91,7 @@ ol { margin-left: 20px; display: grid; gap: 8px; }
   <section id="how" hidden><h2>On their phone</h2>
     <ol><li>They install Tailscale and log in with an account of their own.</li>
       <li>You share this computer with them in <a href="https://login.tailscale.com/admin/machines" target="_blank" rel="noopener">Tailscale’s list of machines</a>: the menu next to it, then Share.</li>
-      <li>With Tailscale on, they open their address from the list above.</li>
+      <li>With Tailscale on, they open their address from the list above. It asks them to wait for you: come back here and press <b>Let in</b>. Nobody else gets in, and nobody but you into your own app.</li>
       <li>To install it: on an iPhone, open it in Safari, then Share → Add to Home Screen. On Android, open it in Chrome, then menu → Add to Home screen.</li>
       <li>They press <b>Refresh likes</b>. The first time takes hours for a large library, with your computer on. The set planner works right away.</li></ol></section>
 </main>
@@ -116,6 +120,9 @@ function draw({ me, users, host }) {
     return `<li><div class="who"><b>${esc(u.name)}</b><button class="btn" data-copy="${esc(a)}">Copy address</button>
       <button class="icon" style="margin:0" data-remove="${esc(u.name)}" title="Remove" aria-label="Remove ${esc(u.name)}"><svg><use href="#i-bin"/></svg></button></div>
       <a class="address" href="${esc(here)}/" target="_blank" rel="noopener">${esc(a)}</a>
+      ${u.asked.map(w => `<div class="note ask"><span><b>${esc(w)}</b> wants to open it.</span><button class="btn primary" data-name="${esc(u.name)}" data-allow="${esc(w)}">Let in</button></div>`).join("")}
+      ${u.logins.map(w => `<div class="login"><span>${esc(w)} can open it</span><button class="btn link" data-name="${esc(u.name)}" data-block="${esc(w)}">Stop</button></div>`).join("")}
+      ${host && !u.logins.length && !u.asked.length ? `<p class="sub">Nobody but you can open it yet: they have to try first.</p>` : ""}
       ${u.running ? "" : `<p class="note">Their app didn’t start. The terminal of <b>sctag serve</b> says why.</p>`}
       ${host ? "" : `<p class="note">Only on this computer. To use it on phones, run <code>sctag phone</code> in the terminal first.</p>`}
       ${u.command ? `<p class="note">Not on phones yet. Run this in the terminal of your computer: <code>${esc(u.command)}</code></p>` : ""}</li>`;
@@ -128,12 +135,16 @@ $("#add").onsubmit = async e => {
   b.disabled = false; b.textContent = "Add";
 };
 $("#list").onclick = async e => {
-  const { copy, remove } = e.target.closest("button")?.dataset || {};
+  const { copy, remove, name, allow, block } = e.target.closest("button")?.dataset || {};
+  if (allow || block) { try { draw(await api({ action: allow ? "allow" : "block", name, login: allow || block })); if (allow) toast("They can open it now."); } catch (e) { toast(e.message); } }
   if (copy) { try { await navigator.clipboard.writeText(copy); toast("Address copied."); } catch { toast("The browser didn’t allow copying."); } }
   if (remove && confirm(`Remove ${remove}? Their app stops working. Their labels and set plans stay on your computer, for if you add them again.`)) {
     try { draw(await api({ action: "remove", name: remove })); } catch (e) { toast(e.message); }
   }
 };
+const look = () => document.visibilityState === "visible" && api().then(draw, () => {});  // who asked meanwhile
+document.addEventListener("visibilitychange", look);
+setInterval(look, 15000);
 api().then(draw, e => { $("#list").innerHTML = `<li class="sub">${esc(e.message)}</li>`; });
 </script>
 </body>

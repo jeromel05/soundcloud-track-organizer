@@ -11,7 +11,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from .config import CLIENT_ID, DATA, LIKES, save_settings, settings, write_text
+from .config import CLIENT_ID, LIKES, make_data, save_settings, settings, write_text
 
 API = "https://api-v2.soundcloud.com"
 UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36"
@@ -144,7 +144,7 @@ def skip_before(tracks, since):
 
 def save_likes(username, since=None):
     """Fetch likes, posts and reposts into likes.json, save the settings; returns the ids that weren't there."""
-    DATA.mkdir(exist_ok=True)
+    make_data()
     c = Client()
     user = c.get_json(f"{API}/resolve", url=f"https://soundcloud.com/{username}")
     save_settings(username=username, **({"liked_since": since} if since else {}))

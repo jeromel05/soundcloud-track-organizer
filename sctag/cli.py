@@ -115,6 +115,8 @@ def cmd_users(args):
             print(
                 f"Added {name}. If sctag serve is running, open Users in the page, or restart it, to start their app."
             )
+        elif args.action == "allow":
+            users.allow(args.name, args.login)
         elif args.action == "remove":
             name = users.remove(args.name)
             print(f"{name} is no longer served. Their likes and labels are still in {users.folder(name)}.")
@@ -128,6 +130,11 @@ def cmd_users(args):
             print(f"  https://{host}:{port}")
         elif host:
             print(f"  not on phones yet. Run:  {' '.join(phone.command(port))}")
+        for login in users.logins().get(name, []):
+            print(f"  {login} can open it")
+        for login in users.asking(users.folder(name) / "data"):
+            if login not in users.logins().get(name, []):
+                print(f"  {login} wants to open it. To let them in:  sctag users allow {name} {login}")
 
 
 def cmd_playlists(args):
@@ -233,6 +240,9 @@ def parser():
     a.add_argument("name", help="their SoundCloud username (the part after soundcloud.com/)")
     a = g.add_parser("remove", help="stop serving someone; their likes and labels stay on disk")
     a.add_argument("name")
+    a = g.add_parser("allow", help="let a Tailscale login open someone's app")
+    a.add_argument("name")
+    a.add_argument("login", help="the account they use for Tailscale, like them@example.com")
     c.set_defaults(func=cmd_users)
 
     c = sub.add_parser("phone", help="use the page as an app on your phone, over Tailscale")

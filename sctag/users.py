@@ -2,7 +2,8 @@
 
 Everyone has a folder of their own, data/users/<name>, that works like yours, and a `sctag serve` of their own that
 yours starts, on the next free port. So the pages are separate apps on a phone, and Tailscale can let someone into
-theirs only. The analysis models are shared. Settings has who there is: {"users": {"<name>": port}}.
+theirs only. The analysis models are shared. Settings has who there is: {"users": {"<name>": port}}, and which
+Tailscale logins may open their app: {"logins": {"<name>": ["them@example.com"]}}.
 """
 
 import functools
@@ -18,10 +19,11 @@ import time
 import urllib.error
 
 from . import phone
-from .config import DATA, PORT, phone_host, save_settings, settings, write_text
+from .config import DATA, PORT, make_data, phone_host, save_settings, settings, write_text
 from .soundcloud import API, Client
 
 log = logging.getLogger(__name__)
+ASKED, MAX_ASKED = "asked.json", 5  # Tailscale logins that wanted to open someone's app and may not
 READY_S = 30  # how long someone's server can take to start
 _editing = threading.Lock()  # one change to who is here at a time
 
@@ -69,9 +71,9 @@ def free_port(taken):
 
 def one_at_a_time(change):
     @functools.wraps(change)
-    def wrapped(text):
+    def wrapped(*args):
         with _editing:
-            return change(text)
+            return change(*args)
 
     return wrapped
 
@@ -84,7 +86,7 @@ def add(text):
         raise ValueError(f"{name} is you: your likes are here already")
     if name in known():
         raise ValueError(f"{name} is here already")
-    DATA.mkdir(exist_ok=True)
+    make_data()
     check_profile(name)
     theirs = folder(name) / "data" / "settings.json"  # there already if they were here before
     theirs.parent.mkdir(parents=True, exist_ok=True)
@@ -99,15 +101,52 @@ def add(text):
 
 @one_at_a_time
 def remove(text):
-    """They're no longer served. Their folder stays, for when you add them again."""
+    """They're no longer served, nor let in. Their folder stays, for when you add them again."""
     name = clean(text)
     port = known().get(name)
     if port is None:
         raise ValueError(f"{name} isn't here")
-    save_settings(users={n: p for n, p in known().items() if n != name})
+    save_settings(
+        users={n: p for n, p in known().items() if n != name},
+        logins={n: who for n, who in logins().items() if n != name},
+    )
+    (folder(name) / "data" / ASKED).unlink(missing_ok=True)
     if phone.passed_on().get(port) == port:
         phone.pass_on(port, on=False)
     return name
+
+
+def logins():
+    """{name: [the Tailscale logins that may open their app]}"""
+    return settings().get("logins") or {}
+
+
+@one_at_a_time
+def allow(text, login):
+    """Let a Tailscale login into someone's app."""
+    name, login = clean(text), (login or "").strip().lower()
+    if name not in known():
+        raise ValueError(f"{name} isn't here")
+    if not re.fullmatch(r"[^\s@]+@[^\s@]+", login):
+        raise ValueError("a Tailscale login looks like name@example.com, or name@github")
+    save_settings(logins={**logins(), name: sorted({*logins().get(name, []), login})})
+
+
+@one_at_a_time
+def block(text, login):
+    name = clean(text)
+    save_settings(logins={**logins(), name: [w for w in logins().get(name, []) if w != login]})
+
+
+def note_asked(data, login):
+    """Someone who isn't let in opened the app of the folder `data`: kept, so you can allow them with a click."""
+    asked = asking(data)
+    if "@" in login and len(login) <= 200 and login not in asked:
+        write_text(data / ASKED, json.dumps([*asked, login][-MAX_ASKED:]))
+
+
+def asking(data):
+    return json.loads((data / ASKED).read_text()) if (data / ASKED).exists() else []
 
 
 class Servers:
@@ -156,6 +195,8 @@ class Servers:
         for name, port in known().items():
             _, process = self.running.get(name, (port, None))
             users.append({"name": name, "port": port, "running": bool(process) and process.poll() is None})
+            users[-1]["logins"] = allowed = logins().get(name, [])
+            users[-1]["asked"] = [who for who in asking(folder(name) / "data") if who not in allowed]
             if host:  # what's left to do before their phone can open it
                 users[-1]["command"] = None if passed_on.get(port) == port else " ".join(phone.command(port))
         return {"me": settings().get("username"), "users": users, "host": host}
