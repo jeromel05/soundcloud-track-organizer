@@ -163,10 +163,11 @@ Put a SoundCloud playlist in order for a DJ set, on your computer or your phone.
    Share button). The planner works on a copy: nothing changes on SoundCloud yet.
 2. **Move tracks** by their handle (with a mouse, by any part of the row), with the arrow keys, or to a position you
    type. Undo takes back moves.
-3. **Not sure about a track?** Move it to the reserve: the arrow in its row, or *To reserve* after tapping it. The
-   reserve is a panel at the side: open it with the *Reserve* button, or by swiping left. It doesn't count in the
-   set's length and graph. To **swap**, swipe a track of the set to the left and tap the one that takes its place; or
-   tap one in the reserve first, then the one it replaces. You can also drag one to its place by its handle.
+3. **Not sure about a track?** Move it to the reserve. Open the reserve with its button, or by swiping left: it slides
+   in from the side, next to the set, so you can read both. Then slide a track sideways, from the set to the reserve or
+   back, and let go where you want it. To **swap** two, tap one in each list. On a computer, drag them with the mouse,
+   or click one in the reserve and then the one it replaces. The reserve doesn't count in the set's length and graph.
+   Close it with the cross, the phone's back button, or by swiping its top to the right.
 4. **Tag them**: tap a track and pick opener, calm, groovy, crescendo, energetic, peak or closer, or type your own. The
    graph on top shows the BPM over the set, coloured by tag.
 5. **BPM**: tracks you liked have theirs already; *Measure the BPM* does the others. Detection is often off by half

@@ -111,7 +111,7 @@ main { padding-bottom: calc(84px + var(--dock)); touch-action: pan-y pinch-zoom;
 .grip:hover { background: var(--fill); color: var(--ink); }
 .grip svg { fill: currentColor; stroke: none; }
 #hand { position: fixed; inset: 0; z-index: 20; cursor: grabbing; }  /* over the page while you drag: restyling every row for it is slow */
-.row.lift { overflow-anchor: none; z-index: 3; box-shadow: var(--shadow); border-radius: var(--r); border-color: transparent; background: var(--panel); }  /* overflow-anchor: else the browser scrolls after it */
+.row.lift { box-shadow: var(--shadow); border-radius: var(--r); border-color: transparent; background: var(--panel); }
 .edit { grid-column: 1 / -1; display: grid; gap: 14px; padding: 12px 0 12px 36px; }
 .edit .line { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; }
 .edit input { user-select: text; -webkit-user-select: text; }  /* Safari would not let you type */
@@ -134,7 +134,7 @@ main { padding-bottom: calc(84px + var(--dock)); touch-action: pan-y pinch-zoom;
   .txt b { grid-column: 3 / 5; grid-row: 1; align-self: end; line-height: 1.25; }
   .txt .sub { grid-column: 3; grid-row: 2; align-self: start; line-height: 1.25; }
   .tags { grid-column: 4; grid-row: 2; flex-wrap: nowrap; overflow: hidden; padding: 0; gap: 8px; align-self: start; line-height: 1.25; }
-  .tag { background: none; padding: 0; gap: 4px; }
+  .tag { background: none; padding: 0; gap: 4px; flex: none; }
   .tags .add { padding: 0; }
   .bpm { grid-column: 5; padding-inline: 0; }
   .row > .icon { display: none; }  /* it's in the editor */
@@ -144,37 +144,58 @@ main { padding-bottom: calc(84px + var(--dock)); touch-action: pan-y pinch-zoom;
   .edit .btn, .edit input { min-height: 40px; }
   .edit .line > span:first-child { flex-basis: 100%; margin-bottom: -4px; }
 }
-@media (max-width: 640px) { #rows { margin: 0 -6px 0 -4px; } }
+@container (max-width: 300px) {  /* both lists side by side on a phone: the title on two lines, then BPM and the tags' colours */
+  .row { grid-template-columns: 18px 30px auto minmax(0, 1fr); grid-template-rows: auto 17px; align-content: center; gap: 2px 7px; height: 64px; padding: 0; }
+  .row:not(.lift, :has(.edit)) { contain-intrinsic-height: 63px; }
+  .row:has(.edit) { height: auto; padding-top: 5px; }
+  .art { width: 30px; height: 30px; }
+  .pos { font-size: 12px; }
+  .txt b { grid-column: 3 / 5; font-size: 13px; line-height: 1.25; align-self: center; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+  .txt .sub, .row > .grip, .tags .add { display: none; }
+  .row > .bpm { grid-column: 3; grid-row: 2; display: flex; align-items: baseline; gap: 5px; padding: 0; }
+  .bpm b { font-size: 13px; }
+  .tags { align-self: center; }
+  .tag { font-size: 0; gap: 0; }
+  .edit { padding: 8px 0 12px; }
+}
+@media (max-width: 640px) { #rows { margin: 0 -6px 0 -4px; } #hint { min-height: 94px; } }  /* the rows stay where they are when its text changes */
 
-/* ---- the reserve: over the page on a phone, next to it on a wide screen */
-#side { position: fixed; z-index: 8; top: 0; right: 0; bottom: var(--dock); width: min(400px, 88vw); background: var(--panel); box-shadow: var(--shadow); padding: 10px 14px 30px;
-  overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; transform: translateX(105%); visibility: hidden; transition: transform .2s, visibility .2s; }
+/* ---- the reserve, next to the set: on a phone they share the screen and the rest of the page makes room */
+#side { --w: 380px; position: fixed; z-index: 6; top: 0; right: 0; bottom: var(--dock); width: var(--w); background: var(--side); border-left: 1px solid var(--line); padding: 10px 14px 30px;
+  overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; transform: translateX(102%); visibility: hidden; transition: transform .2s, visibility .2s; }
 .side #side { transform: none; visibility: visible; }
-#side.over { outline: 2px solid var(--accent); outline-offset: -2px; }
+.side { padding-right: 380px; }
 #side .top { height: 44px; }
-#side h2 { font-size: 17px; letter-spacing: -.01em; margin-right: auto; }
+#side h2, #split h2 { font-size: 17px; letter-spacing: -.01em; margin-right: auto; }
+#side h2 span, #split h2 span { color: var(--muted); font-weight: 500; }
 #hint { font-size: 13px; padding-bottom: 12px; }
-#hint b { color: var(--ink); }
-#hint .btn { margin-top: 8px; color: var(--ink); }
+#hint b { color: var(--ink); overflow-wrap: anywhere; }
+#hint div { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+#hint .btn { color: var(--ink); }
 #side .row { background: none; }
-#side .row.now, #rows .row.target { background: var(--tint); }
+#side .row.now, .row.target { background: var(--tint) !important; }
+#spare { min-height: 40vh; }
 #spare .row { grid-template-columns: 0 36px minmax(0, 1fr) fit-content(136px) 38px 40px; margin-left: -8px; }
+@container (max-width: 300px) { #spare .row { grid-template-columns: 0 30px auto minmax(0, 1fr); margin-left: -7px; } }
 #spare .pos { visibility: hidden; }
-#spare .row.away > * { opacity: .35; }
+.row.away { visibility: hidden; }
 #spare .edit { padding-left: 8px; }
-#scrim { position: fixed; z-index: 7; inset: 0; background: rgba(10,10,14,.4); }
-#spares, #picking { position: fixed; z-index: 5; left: 50%; bottom: calc(14px + var(--dock)); transform: translateX(-50%); border-radius: 99px; box-shadow: var(--shadow); min-height: 44px; }
-#spares { padding: 0 18px; }
-.side #spares, .picking #spares { display: none; }
-#picking { display: flex; align-items: center; gap: 6px; width: max-content; max-width: 94vw; background: var(--ink); color: var(--bg); padding: 4px 6px 4px 18px; font-weight: 500; }
-#picking span { overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.25; }
-#picking button { border: 0; background: none; padding: 8px 12px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
-.picking #rows .row { cursor: pointer; }
-.picking #rows .row:hover { background: var(--tint); }
-@media (min-width: 900px) {
-  #scrim { display: none; }
-  #side { width: 380px; box-shadow: none; border-left: 1px solid var(--line); }
-  .side { padding-right: 380px; }
+#ghost { position: fixed; z-index: 21; pointer-events: none; list-style: none; container-type: inline-size; will-change: transform; }
+#spares { position: fixed; z-index: 5; left: 50%; bottom: calc(14px + var(--dock)); transform: translateX(-50%); border-radius: 99px; box-shadow: var(--shadow); min-height: 44px; padding: 0 18px; }
+.side #spares, #split { display: none; }
+@media (max-width: 899.9px) {
+  #side { --w: 48vw; padding: 0 6px 30px 8px; }
+  .side { padding: 48px 48vw 0 0; }
+  .side header, .side .stats, .side #flow, .side #legend { display: none; }
+  .side main { padding-inline: 6px 8px; }
+  .side #rows { margin: 0; border-top: 0; }
+  #side .top, .side #split { display: flex; align-items: center; gap: 0; height: 48px; position: sticky; top: 0; z-index: 2; background: inherit; }
+  .side #split { position: fixed; left: 0; right: 48vw; background: var(--bg); border-bottom: 1px solid var(--line); padding: 0 2px 0 10px; }
+  #side .top { margin: 0 -6px 0 -8px; padding: 0 0 0 10px; border-bottom: 1px solid var(--line); }
+  #side h2, #split h2 { font-size: 15px; }
+  #hint { padding: 8px 0; font-size: 12.5px; line-height: 1.35; }
+  #hint .btn { min-height: 40px; padding: 0 10px; }
+  .side #rows .row, #side .row { cursor: pointer; }
 }
 
 .empty { max-width: 460px; margin: 12vh auto 0; text-align: center; display: grid; gap: 12px; justify-items: center; }
@@ -254,11 +275,11 @@ dialog .acts { display: flex; flex-direction: row-reverse; gap: 8px; margin-top:
     <p class="sub">Add one of your SoundCloud playlists, drag its tracks into order, and tag them: calm, crescendo, energetic… Nothing changes on SoundCloud until you say so.</p>
     <button class="btn primary" id="add2"><svg><use href="#i-plus"/></svg>Add playlist</button></div>
 </main>
+<div id="split"><h2>Set <span class="num"></span></h2><button class="icon" id="undo2" title="Undo the last move" aria-label="Undo the last move"><svg><use href="#i-undo"/></svg></button></div>
 <button class="btn" id="spares" hidden><svg><use href="#i-side"/></svg><span></span></button>
-<div id="picking" role="status" hidden><span></span><button>Cancel</button></div>
-<div id="scrim" hidden></div>
-<aside id="side" aria-label="Reserve" inert><div class="top"><h2>Reserve</h2><button class="icon" id="sidex" title="Close" aria-label="Close the reserve"><svg><use href="#i-x"/></svg></button></div>
+<aside id="side" aria-label="Reserve" inert><div class="top"><h2>Reserve <span class="num"></span></h2><button class="icon" id="sidex" title="Close" aria-label="Close the reserve"><svg><use href="#i-x"/></svg></button></div>
   <div class="sub" id="hint"></div><ol id="spare"></ol></aside>
+<ol id="ghost" hidden></ol>
 <div id="dock" hidden><iframe id="player" title="SoundCloud player" allow="autoplay"></iframe>
   <div class="dctl"><button class="icon" data-dock="-1" title="Previous in the set" aria-label="Previous in the set"><svg><use href="#i-back"/></svg></button>
     <button class="icon" data-dock="1" title="Next in the set" aria-label="Next in the set"><svg><use href="#i-next"/></svg></button>
@@ -271,7 +292,7 @@ dialog .acts { display: flex; flex-direction: row-reverse; gap: 8px; margin-top:
 <dialog id="dpush"><h2>Put this order on SoundCloud</h2><p id="pushwhy"></p><div id="pushhow"></div>
   <div class="acts"><button class="btn primary" id="copy">Copy script</button><button class="btn" id="check">I ran it: check</button><button class="btn" type="button" data-close>Close</button></div></dialog>
 <script>
-const $ = s => document.querySelector(s);
+const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const use = id => `<svg aria-hidden="true"><use href="#i-${id}"/></svg>`;
 const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
@@ -488,8 +509,8 @@ function morph(el, to, root = false) {  // make `el` like `to`, keeping the elem
   });
   have.slice(want.length).forEach(h => h.remove());
 }
-// ---- the reserve, at the side. Two ways to swap: a track of the set first (`target`, by swiping it), or one of the
-// reserve first (`pick`)
+// ---- the reserve, next to the set. Tracks go both ways by dragging (on a touch screen: sliding them sideways), and
+// one from each list swap places: first `target`, one of the set, or `pick`, one of the reserve, then the other
 let target = null, pick = null, sideOpen = false;
 const WIDE = matchMedia("(min-width: 900px)");
 function drawSide(p, set) {
@@ -498,60 +519,78 @@ function drawSide(p, set) {
   if (!ids.includes(pick)) pick = null;
   $("#spares").hidden = false;
   $("#spares span").textContent = `Reserve${ids.length ? ` · ${ids.length}` : ""}`;
-  $("#picking").hidden = pick == null; document.body.classList.toggle("picking", pick != null);
-  if (pick != null) $("#picking span").textContent = `Tap the track that “${T(pick).title}” replaces`;
-  setHtml($("#hint"), (target != null ? `${ids.length ? `Tap the track to swap in for` : "Nothing in reserve to swap in for"} <b>${at + 1}. ${esc(T(target).title)}</b>${ids.length ? ". Below each BPM is the step from the track before it" : ""}.<br><button class="btn" data-out>Only move it to reserve</button>`
-    : ids.length ? "Tap a track to swap it into the set, or drag it to its place." : "For tracks you aren’t sure about. Swipe a track of the set to the left, or tap it, to move it here."));
-  for (const r of document.querySelectorAll("#rows .target")) r.classList.remove("target");
-  if (target != null) rowOf(target)?.classList.add("target");
+  $("#side h2 span").textContent = ids.length || ""; $("#split h2 span").textContent = set.length;
+  const chosen = target ?? pick;
+  setHtml($("#hint"), chosen != null ? `Tap the one to swap with <b>${esc(T(chosen).title)}</b><div><button class="btn" data-do="across">${target != null ? "To reserve" : "To the end of the set"}</button><button class="btn" data-do="edit">Tags, BPM</button></div>`
+    : !ids.length ? `For tracks you aren’t sure about: ${WIDE.matches ? "drag" : "slide"} them here from the set.`
+    : WIDE.matches ? "Drag tracks between the lists. To swap two, click one here, then the one it replaces." : "Slide a track sideways to move it across. To swap two, tap one in each list.");
   drawRows($("#spare"), drawnSpare, ids, id => rowHtml(id, at > 0 ? set[at - 1] : null, null, set.length));
+  for (const row of document.querySelectorAll(".row.target")) if (+row.dataset.id !== chosen) row.classList.remove("target");
+  if (chosen != null) rowOf(chosen)?.classList.add("target");
+}
+function keepPlace(change) {  // the list gets another shape, and what you were looking at stays there
+  const atTop = scrollY < 5, row = [...$("#rows").children].find(li => li.getBoundingClientRect().bottom > 60), top = row?.getBoundingClientRect().top;
+  change();
+  if (atTop) scrollTo(0, 0); else if (row) scrollBy(0, row.getBoundingClientRect().top - Math.max(top, WIDE.matches ? 0 : 48));
 }
 function openSide(id = null) {
-  target = id; pick = null; open = null;
-  if (!sideOpen) {
-    sideOpen = true;
-    document.body.classList.add("side"); $("#side").inert = false; $("#side").scrollTop = 0;
-    if (!WIDE.matches) { $("#scrim").hidden = false; history.scrollRestoration = "manual"; history.pushState({ side: true }, ""); $("#sidex").focus({ preventScroll: true }); }  // the phone's back button closes it
-  }
-  render();
+  target = id; pick = open = null;
+  if (sideOpen) return render();
+  sideOpen = true;
+  keepPlace(() => { document.body.classList.add("side"); render(); });
+  $("#side").inert = false; $("#side").scrollTop = 0;
+  if (!WIDE.matches) { history.scrollRestoration = "manual"; history.pushState({ side: true }, ""); }  // the phone's back button closes it
 }
 function closeSide() {
   if (!sideOpen) return;
-  sideOpen = false; target = null;
-  document.body.classList.remove("side"); $("#side").inert = true; $("#scrim").hidden = true;
+  sideOpen = false; target = pick = null;
+  if (drawnSpare.has(open)) open = null;
+  keepPlace(() => { document.body.classList.remove("side"); render(); });
+  $("#side").inert = true;
   if (history.state?.side) history.back();
-  render();
 }
 addEventListener("popstate", () => { history.scrollRestoration = "auto"; if (!history.state?.side) closeSide(); });
 $("#spares").onclick = () => openSide();
-$("#sidex").onclick = $("#scrim").onclick = closeSide;
-$("#picking button").onclick = () => { pick = null; render(); };
-$("#hint").onclick = e => { if (e.target.closest("[data-out]")) { const id = target; closeSide(); toReserve(id); } };
+$("#sidex").onclick = closeSide;
+$("#hint").onclick = e => {
+  const act = e.target.closest("[data-do]")?.dataset.do, id = target ?? pick; if (!act) return;
+  if (act === "across") return target != null ? toReserve(id) : (moveTo(id, inSet(pl()).length), reveal(id));
+  target = pick = null; open = id; render(); rowOf(id).scrollIntoView({ block: "nearest" });
+};
+function choose(id) {
+  open = null;
+  if (drawn.has(id)) { if (pick != null) return swapIn(pick, id); target = target === id ? null : id; }
+  else { if (target != null) return swapIn(id, target); pick = pick === id ? null : id; }
+  render();
+}
 WIDE.addEventListener("change", () => { closeSide(); flowSoon(); });
 let swipe = null;
 addEventListener("touchstart", e => {
   const at = e.target.closest?.("main, #side"), { clientX: x, clientY: y } = e.touches[0];
   swipe = e.touches.length > 1 || !at || !pl() || e.target.closest(".grip, .legend, .edit, input") ? null
-    : { x, y, side: at.id === "side", row: e.target.closest("#rows .row") };
+    : { x, y, side: at.id === "side", row: e.target.closest(".row") };
 }, { passive: true });
 addEventListener("touchmove", e => {
-  if (drag && e.cancelable) e.preventDefault();
+  if (drag) { if (e.cancelable) e.preventDefault(); return; }
   if (!swipe) return;
   const dx = e.touches[0].clientX - swipe.x, dy = Math.abs(e.touches[0].clientY - swipe.y), far = Math.abs(dx);
   if (!swipe.on && Math.max(far, dy) < 6) return;
-  if (!swipe.on && far < 1.5 * dy) return swipe = null;  // it scrolls
+  const slides = sideOpen && swipe.row && press && (swipe.side ? dx < 0 : dx > 0);  // to the other list: also at a slant
+  if (!swipe.on && far < (slides ? .7 : 1.5) * dy) return swipe = null;  // it scrolls
   swipe.on = true;
   if (e.cancelable) e.preventDefault();  // else the browser takes a quick swipe for a scroll, and your next tap for the end of it
-  if (swipe.done || far < 45) return;
+  if (swipe.done) return;
+  if (slides) { swipe = null; return lift(true); }
+  if (far < 45) return;
   swipe.done = true;
-  if (swipe.side && dx > 0) closeSide(); else if (!swipe.side && dx < 0) openSide(swipe.row ? +swipe.row.dataset.id : null);
+  if (swipe.side && dx > 0) closeSide(); else if (!swipe.side && dx < 0) openSide();
 }, { passive: false });
 
 function showState() {
   const p = pl(), n = Object.keys(outbox()).length, busy = job.state === "running", off = connected === false;
   $("#off").hidden = !off;
   $("#off").textContent = `Your computer can’t be reached. You can keep planning${n ? `: ${plural(n, "change")} will be saved when it’s back` : ""}.`;
-  $("#undo").disabled = !undo.length;
+  $("#undo").disabled = $("#undo2").disabled = !undo.length;
   $("#add").disabled = $("#add2").disabled = $("#update").disabled = $("#remove").disabled = off;
   if (!p) return;
   const same = p.order.length === p.source.length && p.order.every((id, i) => id === p.source[i]);
@@ -634,15 +673,13 @@ function moveTo(id, to) {  // a place in the set, also for a track in reserve
 }
 function toReserve(id) {
   move(without(inSet(pl()), id), [id, ...without(spare(pl()), id)]);
-  toast(`“${T(id).title}” is in reserve.`);
+  if (!sideOpen) toast(`“${T(id).title}” is in reserve.`);
 }
 function swapIn(id, out) {  // they take each other's place
-  const p = pl(), at = inSet(p).indexOf(out);
+  const p = pl();
   target = pick = open = null;
-  if (!WIDE.matches) closeSide();
   move(inSet(p).map(i => i === out ? id : i), spare(p).map(i => i === id ? out : i));
-  toast(`“${T(id).title}” is number ${at + 1} now, “${T(out).title}” is in reserve.`);
-  reveal(id);
+  flash(rowOf(id)); flash(rowOf(out));
 }
 function undoMove() {
   const [id, set, reserve] = undo.pop() || []; if (!id) return;
@@ -650,118 +687,125 @@ function undoMove() {
   shown = id; keep(SHOWN, shown);
   arrangeAs(p, set, reserve);
 }
-$("#undo").onclick = undoMove;
+$("#undo").onclick = $("#undo2").onclick = undoMove;
 
-// Drag a row by its handle (touch), or by any part of it (mouse). The others make room; the list scrolls at the edges.
-// One from the reserve joins the set as a last row (`pull`) that you then move; on a wide screen it also goes the other way.
-let drag = null, swallow = false;
-for (const list of [$("#rows"), $("#spare")]) list.addEventListener("pointerdown", e => {
-  const row = e.target.closest(".row"), grip = e.target.closest(".grip");
-  if (!row || drag || e.button || !e.isPrimary || e.target.closest(".edit") || (!grip && e.pointerType !== "mouse")) return;
-  swallow = false;
-  drag = { row, id: e.pointerId, y0: e.clientY + scrollY, start: e.clientY, y: e.clientY, x0: e.clientX, x: e.clientX, track: +row.dataset.id, pull: list.id === "spare", on: false };
-  if (grip && e.pointerType !== "mouse" && !drag.pull) lift();
+// Drag a row by its handle or, with the reserve open, by sliding it sideways; with a mouse, by any part of it. What you
+// hold is a copy (#ghost), so it can go over both lists: they make room, and scroll at their ends.
+let drag = null, press = null, swallow = false;
+const lists = [$("#rows"), $("#spare")];
+for (const list of lists) list.addEventListener("pointerdown", e => {
+  const row = e.target.closest(".row"), grip = e.target.closest(".grip"), mouse = e.pointerType === "mouse";
+  if (drag || !e.isPrimary) return;
+  press = null; swallow = false;
+  if (!row || e.button || e.target.closest(".edit")) return;
+  press = { row, id: e.pointerId, x: e.clientX, y: e.clientY, mouse, time: performance.now() };
+  if (grip && !mouse) lift();
 });
-function lift() {
-  const top = drag.row.getBoundingClientRect().top, set = inSet(pl()), rows = set.map(rowOf);
+function lift(slid = false) {
+  const { row, x, y, id, time } = press, rect = row.getBoundingClientRect(), track = +row.dataset.id, ghost = $("#ghost");
   target = pick = open = null;
-  if (drag.pull) {
-    if (!WIDE.matches) closeSide(); else render();
-    drag.home = rowOf(drag.track); drag.home.classList.add("away");
-    drag.row = document.createElement("li"); drag.row.className = "row"; drag.row.innerHTML = rowHtml(drag.track, null, set.length, set.length + 1);
-    $("#rows").append(drag.row); rows.push(drag.row);
-    const b = drag.row.getBoundingClientRect(); drag.y0 = b.top + scrollY + b.height / 2;
-  } else {
-    $(".edit")?.remove();
-    drag.y0 = drag.start + scrollY + drag.row.getBoundingClientRect().top - top;  // stays under the pointer if an editor above it closed
-  }
-  const from = rows.indexOf(drag.row);
-  Object.assign(drag, { on: true, rows, from, to: from, shifts: rows.map(() => 0), time: performance.now(),
-    box: rows.map(r => { const b = r.getBoundingClientRect(); return { top: b.top + scrollY, h: b.height }; }) });
-  $("#hand").hidden = false; drag.row.classList.add("lift");
+  ghost.replaceChildren(row.cloneNode(true)); ghost.firstChild.className = "row lift"; $(".edit", ghost)?.remove();
+  render();  // without the editor
+  const measure = (list, ids, scrolled) => {
+    const rows = ids.map(rowOf), box = rows.map(r => { const b = r.getBoundingClientRect(); return { top: b.top + scrolled(), mid: b.top + b.height / 2 + scrolled() }; });
+    return { rows, box, scrolled, shifts: rows.map(() => 0), at: rows.indexOf(row), h: (list.contains(row) ? row : rows[0])?.getBoundingClientRect().height ?? rect.height };
+  };
+  const set = measure(lists[0], inSet(pl()), () => scrollY), reserve = measure(lists[1], sideOpen ? spare(pl()) : [], () => $("#side").scrollTop);
+  const home = set.at >= 0 ? set : reserve;
+  drag = { on: true, id, track, row, ghost, x0: x, y0: y, x, y, slid, since: time, time: performance.now(), set, reserve, home, zone: home, to: home.at,
+    left: rect.left, top: rect.top, w: rect.width, h: row.getBoundingClientRect().height };
+  Object.assign(ghost.style, { left: `${rect.left}px`, top: `${rect.top}px`, width: `${rect.width}px`, transform: "" });
+  ghost.hidden = $("#hand").hidden = false; row.classList.add("away");
   navigator.vibrate?.(12);
   drag.frame = requestAnimationFrame(follow);
 }
-function follow(time) {  // once per frame: the row follows the pointer, the ones it passed make room
-  if (!drag?.on) return;
-  const { rows, box, from, row, shifts, x, y, start, pull } = drag, me = box[from];
-  // near an edge, the list scrolls: once you moved that way, not when you only pick up a row there
-  const floor = innerHeight - $("#dock").offsetHeight, zone = 90, dt = Math.min(50, Math.max(0, time - drag.time)) / 16;
-  const over = drag.over = sideOpen && x > innerWidth - $("#side").offsetWidth;  // on a wide screen
-  $("#side").classList.toggle("over", over && !pull);
-  const v = over ? 0 : y < zone && y < start - 8 ? (y - zone) / 5 : y > floor - zone && y > start + 8 ? (y - floor + zone) / 5 : 0;
+function follow(time) {  // once per frame: the copy follows the pointer, the rows make room for it
+  if (!drag) return;
+  const { x, y, x0, y0, set, reserve, home, ghost } = drag, dt = Math.min(50, Math.max(0, time - drag.time)) / 16;
   drag.time = time;
-  if (v) scrollBy(0, Math.max(-22, Math.min(22, v)) * dt);
-  const dy = pull && over ? 0 : y + scrollY - drag.y0, up = me.top + dy, down = up + me.h;
-  row.style.transform = `translateY(${dy}px)`; if (pull) row.style.visibility = over ? "hidden" : "";
-  let to = from;
-  for (let i = 0; i < box.length; i++) {
-    if (i === from) continue;
-    const mid = box[i].top + box[i].h / 2, s = i < from && up < mid ? 1 : i > from && down > mid ? -1 : 0;
-    to -= s;
-    if (s === shifts[i]) continue;
-    shifts[i] = s;
-    rows[i].style.transition = pull && !drag.placed ? "" : "transform .16s";  // when it joins the set, half the list moves
-    rows[i].style.transform = s ? `translateY(${s * me.h}px)` : "";
-    rows[i].firstElementChild.textContent = i + 1 + s;
+  const edge = sideOpen ? innerWidth - $("#side").offsetWidth : Infinity, centre = drag.left + drag.w / 2 + x - x0;
+  const across = home === set ? Math.max(x, centre) > edge : Math.min(x, centre) < edge;
+  const zone = drag.zone = across === !drag.flick ? home === set ? reserve : set : home;
+  // near an end, the list scrolls: once you moved that way, not when you only pick up a row there
+  const floor = innerHeight - $("#dock").offsetHeight, near = 90;
+  const v = y < near && y < y0 - 8 ? (y - near) / 5 : y > floor - near && y > y0 + 8 ? (y - floor + near) / 5 : 0;
+  if (v) (zone === set ? window : $("#side")).scrollBy(0, Math.max(-22, Math.min(22, v)) * dt);
+  ghost.style.transform = `translate(${x - x0}px, ${y - y0}px)`;
+  const top = drag.top + y - y0;
+  const offs = [set.scrolled(), reserve.scrolled()];  // both before anything moves: reading in between is slow
+  for (const [n, list] of [set, reserve].entries()) {
+    const { rows, box, shifts, at, h } = list, off = offs[n], up = top + off, down = up + drag.h, mid = up + drag.h / 2, mine = list === home, here = list === zone;
+    let to = here && mine ? at : 0;
+    for (let i = 0; i < rows.length; i++) {
+      if (i === at) continue;
+      const m = box[i].mid, s = mine && here ? i < at && up < m ? 1 : i > at && down > m ? -1 : 0 : mine ? i > at ? -1 : 0 : here && mid < m ? 1 : 0;
+      if (here) to += mine ? -s : s ? 0 : 1;
+      // half the list can have to move at once: the rows out of view do when they come near
+      if (s === shifts[i] || m - off < -400 || m - off > innerHeight + 400) continue;
+      shifts[i] = s;
+      rows[i].style.transition = "transform .16s";
+      rows[i].style.transform = s ? `translateY(${s * h}px)` : "";
+      if (list === set) rows[i].firstElementChild.textContent = i + 1 + s;
+    }
+    if (here) drag.to = to;
   }
-  if (pull && !over) drag.placed = true;
-  if (to !== drag.to) { drag.to = to; row.firstElementChild.textContent = to + 1; }
+  ghost.firstChild.firstElementChild.textContent = zone === set ? drag.to + 1 : "";
   drag.frame = requestAnimationFrame(follow);
 }
 addEventListener("pointermove", e => {
+  if (press?.mouse && !drag && e.pointerId === press.id) {
+    if (!e.buttons) press = null; else if (Math.hypot(e.clientX - press.x, e.clientY - press.y) > 5) lift();
+  }
   if (!drag || e.pointerId !== drag.id) return;
   if (e.pointerType === "mouse" && !e.buttons) return drop(false);  // let go where the page couldn't see it
   drag.y = e.clientY; drag.x = e.clientX;
-  if (!drag.on && (Math.abs(drag.y - drag.start) > 5 || (drag.pull && Math.abs(drag.x - drag.x0) > 5))) lift();
 });
 function drop(keepIt) {
   const d = drag;
-  if (d.on && keepIt) { cancelAnimationFrame(d.frame); follow(performance.now()); }  // where it is now, not a frame ago
-  drag = null;
-  if (!d.on) return;
   cancelAnimationFrame(d.frame);
-  $("#hand").hidden = true; d.row.classList.remove("lift"); $("#side").classList.remove("over"); d.home?.classList.remove("away");
-  if (d.pull) d.row.remove();
-  d.rows.forEach((r, i) => { if (r.style.transform || r.style.transition) { r.style.transition = r.style.transform = ""; r.firstElementChild.textContent = i + 1; } });
+  if (keepIt) {  // where it is now, not a frame ago
+    follow(performance.now());
+    // a quick flick sideways counts, also when it didn't get all the way across
+    if (d.slid && d.zone === d.home && performance.now() - d.since < 400 && Math.abs(d.x - d.x0) > 40) { d.flick = true; cancelAnimationFrame(d.frame); follow(performance.now()); }
+  }
+  cancelAnimationFrame(d.frame);
+  drag = press = null;
+  d.ghost.hidden = $("#hand").hidden = true; d.ghost.replaceChildren(); d.row.classList.remove("away");
+  for (const { rows, shifts } of [d.set, d.reserve]) rows.forEach((r, i) => {
+    if (r.style.transition || r.style.transform) r.style.transition = r.style.transform = "";
+    if (shifts[i] && rows === d.set.rows) r.firstElementChild.textContent = i + 1;
+  });
   swallow = true; setTimeout(() => swallow = false, 50);  // the click that follows a mouse drag
-  if (!keepIt || !pl() || (d.over ? d.pull : !d.pull && d.to === d.from)) return render();
-  if (d.over) return toReserve(d.track);
-  moveTo(d.track, d.to); flash(rowOf(d.track));
+  if (!keepIt || !pl() || (d.zone === d.home && d.to === d.home.at)) return render();
+  const set = without(inSet(pl()), d.track), reserve = without(spare(pl()), d.track);
+  (d.zone === d.set ? set : reserve).splice(d.to, 0, d.track);
+  move(set, reserve); flash(rowOf(d.track));
 }
 addEventListener("pointerup", e => drag && e.pointerId === drag.id && drop(true));
 addEventListener("pointercancel", e => drag && e.pointerId === drag.id && drop(false));
-for (const list of [$("#rows"), $("#spare")]) list.addEventListener("dragstart", e => e.preventDefault());
-for (const list of [$("#rows"), $("#spare")]) list.addEventListener("contextmenu", e => e.target.closest(".grip") && e.preventDefault());
+for (const list of lists) list.addEventListener("dragstart", e => e.preventDefault());
+for (const list of lists) list.addEventListener("contextmenu", e => e.target.closest(".grip") && e.preventDefault());
 
 // ---- tags and BPM
 function setTags(t, tags) { t.tags = tags; change("track", t.id, { tags }); }
 function setBpm(t, my_bpm) { t.my_bpm = my_bpm; change("track", t.id, { my_bpm }); }
-for (const list of [$("#rows"), $("#spare")]) list.addEventListener("click", e => {
+for (const list of lists) list.addEventListener("click", e => {
   if (swallow) return swallow = false;
   const row = e.target.closest(".row"); if (!row) return;
   const id = +row.dataset.id, t = T(id), b = e.target.closest("button, [data-act]"), was = tagsOf(t);
-  if (pick != null && drawn.has(id) && b?.dataset.act !== "play") return swapIn(pick, id);
+  if (!e.target.closest(".edit") && b?.dataset.act !== "play" && sideOpen && (!WIDE.matches || (pick != null && drawn.has(id)))) return choose(id);
   if (!b) return;
   const { act, tag, bpm, to } = b.dataset;
   if (act === "play") return play(id);
   if (act === "edit") { open = open === id ? null : id; render(); return open && rowOf(id).scrollIntoView({ block: "nearest" }); }
   if (act === "reserve") { if (open === id) open = null; return toReserve(id); }  // the list stays where it is, so you can go on with the next one
   if (act === "swap") return openSide(id);
-  if (act === "pick") {
-    if (target != null) return swapIn(id, target);
-    const again = pick === id;
-    open = null;
-    if (!WIDE.matches) closeSide();
-    pick = again ? null : id;
-    $("#toast").hidden = true;
-    return render();
-  }
+  if (act === "pick") return choose(id);
   if (tag != null) return setTags(t, was.includes(tag) ? was.filter(g => g !== tag) : [...was, tag]);
   if (bpm) return setBpm(t, bpm === "reset" ? null : round(bpmOf(t) * (bpm === "half" ? .5 : 2)));
   if (to != null) { moveTo(id, +to); reveal(id, "center"); }
 });
-for (const list of [$("#rows"), $("#spare")]) list.addEventListener("change", e => {
+for (const list of lists) list.addEventListener("change", e => {
   const f = e.target, row = f.closest(".row"); if (!row) return;
   const id = +row.dataset.id, t = T(id), v = f.value.trim();
   if (f.name === "tag") { f.value = ""; const g = v.toLowerCase(); if (g && !tagsOf(t).includes(g)) setTags(t, [...tagsOf(t), g]); }
@@ -773,7 +817,7 @@ for (const list of [$("#rows"), $("#spare")]) list.addEventListener("change", e 
   }
   if (f.name === "pos") { f.value = ""; if (+v >= 1) { moveTo(id, Math.round(+v) - 1); reveal(id, "center"); } }
 });
-for (const list of [$("#rows"), $("#spare")]) list.addEventListener("keydown", e => {
+for (const list of lists) list.addEventListener("keydown", e => {
   if (e.key === "Enter" && e.target.matches("input")) { e.preventDefault(); return e.target.dispatchEvent(new Event("change", { bubbles: true })); }
   if (!e.target.matches(".grip") || !["ArrowUp", "ArrowDown"].includes(e.key)) return;
   e.preventDefault();
@@ -784,7 +828,7 @@ for (const list of [$("#rows"), $("#spare")]) list.addEventListener("keydown", e
 });
 addEventListener("keydown", e => {
   if (e.key === "Escape" && drag) return drop(false);
-  if (e.key === "Escape" && !$("dialog[open]") && (open || pick != null)) { open = pick = null; return render(); }
+  if (e.key === "Escape" && !$("dialog[open]") && (open ?? target ?? pick) != null) { open = target = pick = null; return render(); }
   if (e.key === "Escape" && !$("dialog[open]") && sideOpen) return closeSide();
   if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z" && !e.target.matches("input")) { e.preventDefault(); undoMove(); }
 });
