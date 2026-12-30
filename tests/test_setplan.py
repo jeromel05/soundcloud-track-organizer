@@ -164,6 +164,8 @@ def test_changes_to_a_removed_playlist_are_ignored(state):
         {"action": "order", "id": "55", "order": [3, 2, 1], "reserve": 3},
         {"action": "track", "id": 1, "my_bpm": 9000},
         {"action": "track", "id": 1, "my_bpm": "fast"},
+        {"action": "track", "id": 1, "my_key": "13A"},
+        {"action": "track", "id": 1, "my_key": "Am"},
         {"action": "track", "id": 1, "tags": "calm"},
         {"action": "measure", "id": "56"},
         {"action": "nonsense"},
@@ -187,7 +189,8 @@ def test_measured_bpms_show_up_and_only_the_missing_ones_are_measured(state, sou
     def fake(tracks):
         asked.append([t["id"] for t in tracks])
         for t in tracks:
-            yield t["id"], *{4: (None, "DRM protected"), 5: (None, "no audio")}.get(t["id"], (130.0, None))
+            found = {"key": "8A", "key_prob": 0.9, **({"bpm": 130.0} if "pending" in t else {})}
+            yield t["id"], *{4: ({}, "DRM protected"), 5: ({}, "no audio")}.get(t["id"], (found, None))
 
     monkeypatch.setattr(setplan, "measure_all", fake)
     state.job = {"state": "running"}
@@ -200,9 +203,11 @@ def test_measured_bpms_show_up_and_only_the_missing_ones_are_measured(state, sou
         return state.job
 
     job = measure()
-    assert asked == [[2, *range(4, 61)]] and (job["state"], job["done"], job["failed"]) == ("done", 58, 2)
+    # the first has a BPM, but no key yet
+    assert asked == [[1, 2, *range(4, 61)]] and (job["state"], job["done"], job["failed"]) == ("done", 59, 2)
     state.edit_plan({"action": "update", "id": "55"})  # what was measured stays
     tracks = state.plan()["tracks"]
+    assert tracks["1"]["bpm"] == 124.2 and tracks["1"]["key"] == tracks["2"]["key"] == "8A"
     assert tracks["2"]["bpm"] == 130.0 and tracks["4"]["pending"] == "drm" and tracks["5"]["pending"] == "failed"
     measure()
     assert asked[1] == [5]  # failed ones can be tried again
@@ -219,8 +224,55 @@ def test_a_broken_track_does_not_stop_the_others(monkeypatch):
     monkeypatch.setattr(analyze, "stream_url", stream_url)
     monkeypatch.setattr(analyze, "decode", lambda url, start: [start] * (analyze.SR * 6))
     monkeypatch.setattr(analyze, "_rhythm", lambda: lambda audio: (audio[0] + 80, None))
-    assert analyze.measure_bpm({"url": "ok", "duration_s": 200}, "tracks") == (180.0, None)  # the middle window
-    assert analyze.measure_bpm({"url": "bad", "duration_s": 200}, "tracks") == (None, "OSError('gone')")
+    monkeypatch.setattr(analyze, "find_key", lambda windows: ("8A", 0.9))
+    ok, bad = {"url": "ok", "duration_s": 200}, {"url": "bad", "duration_s": 200}
+    key = {"key": "8A", "key_prob": 0.9}
+    assert analyze.measure(ok, "tracks") == ({**key, "bpm": 180.0}, None)  # the middle window
+    assert analyze.measure(ok, "tracks", with_bpm=False) == (key, None)
+    assert analyze.measure(bad, "tracks") == ({}, "OSError('gone')")
+
+    def broken(windows):
+        raise RuntimeError("no key")
+
+    monkeypatch.setattr(analyze, "find_key", broken)
+    assert analyze.measure(ok, "tracks") == ({"bpm": 180.0}, "RuntimeError('no key')")  # the BPM is still there
+
+
+def test_a_long_set_uses_a_few_windows_for_its_key(monkeypatch):
+    decoded, used = [], []
+    monkeypatch.setattr(analyze, "stream_url", lambda url: (url, 7200))
+    monkeypatch.setattr(analyze, "decode", lambda url, start: decoded.append(start) or [start] * (analyze.SR * 6))
+    monkeypatch.setattr(analyze, "_rhythm", lambda: lambda audio: (120.0, None))
+    monkeypatch.setattr(analyze, "find_key", lambda windows: used.append(len(windows)) or ("8A", 0.9))
+    track = {"url": "ok", "duration_s": 7200}
+    assert analyze.measure(track, "sets")[0]["bpm"] == 120.0 and (len(decoded), used) == (30, [4])
+    decoded.clear()
+    analyze.measure(track, "sets", with_bpm=False)  # the BPM is known: the others aren't even streamed
+    assert len(decoded) == 4
+
+
+def test_your_key_wins_and_stays(state, soundcloud):
+    plan = setplan.load()
+    setplan.set_measured(plan, 3, {"key": "8A", "key_prob": 0.4}, None)
+    setplan.set_measured(plan, 4, {"bpm": 120.0, "key": None, "key_prob": None}, None)
+    setplan.save(plan)
+    state.edit_plan({"action": "track", "id": 3, "my_key": "12B"})
+    state.edit_plan({"action": "update", "id": "55"})
+    tracks = state.plan()["tracks"]
+    assert (tracks["3"]["my_key"], tracks["3"]["key"], tracks["3"]["key_prob"]) == ("12B", "8A", 0.4)
+    assert tracks["4"]["unkeyed"] == "none"  # silence: no use trying again
+    assert 4 not in [t["id"] for t in setplan.to_measure(setplan.load(), "55")]
+    state.edit_plan({"action": "track", "id": 3, "my_key": None})
+    assert state.plan()["tracks"]["3"]["my_key"] is None
+
+
+def test_a_failure_keeps_what_was_known(state):
+    plan = setplan.load()
+    setplan.set_measured(plan, 3, {"bpm": 120.0, "key": "8A", "key_prob": 0.9}, None)
+    setplan.set_measured(plan, 3, {}, "timeout")
+    assert plan["tracks"]["3"]["measured"] == 120.0 and plan["tracks"]["3"]["unmeasured"] is None
+    setplan.set_measured(plan, 4, {"bpm": 120.0}, "no key")
+    assert plan["tracks"]["4"]["measured"] == 120.0 and plan["tracks"]["4"]["unkeyed"] == "failed"
 
 
 def test_the_script_has_your_order(state):

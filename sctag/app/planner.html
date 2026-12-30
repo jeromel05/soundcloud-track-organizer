@@ -17,13 +17,14 @@
   --ink: #131316; --muted: #5b5d66; --faint: #62646d; --mid: #b9bbc4;
   --accent: #c23e00; --on-accent: #fff; --tint: #fff1ea; --hot: #ff5500;
   --t-calm: #257de0; --t-groovy: #00b894; --t-crescendo: #f2a600; --t-energetic: #ec4647; --t-peak: var(--ink); --t-other: #7c7e88;
-  --shadow: 0 12px 40px rgba(15,15,25,.16), 0 2px 6px rgba(15,15,25,.08); --r: 8px; --dock: 0px; }
+  --shadow: 0 12px 40px rgba(15,15,25,.16), 0 2px 6px rgba(15,15,25,.08); --r: 8px; --dock: 0px;
+  --key-l: .5; --ease: cubic-bezier(.2,.8,.2,1); scroll-padding: 20px 0 calc(76px + var(--dock)); }  /* a row that scrolls into view isn't under the button or the player */
 @media (prefers-color-scheme: dark) {
   :root { --bg: #0f0f11; --side: #151518; --panel: #19191d; --fill: #232328; --fill-2: #303037; --line: #29292f;
     --ink: #f3f3f5; --muted: #a9abb4; --faint: #8d8f99; --mid: #565862;
     --accent: #ff7433; --on-accent: #1c0900; --tint: #2e1a10; --hot: #ff6a1f;
     --t-calm: #338ced; --t-groovy: #00a888; --t-crescendo: #c49200; --t-energetic: #e2484f; --t-other: #9a9ca6;
-    --shadow: 0 16px 48px rgba(0,0,0,.6), 0 0 0 1px #29292f; }
+    --shadow: 0 16px 48px rgba(0,0,0,.6), 0 0 0 1px #29292f; --key-l: .78; }
 }
 * { box-sizing: border-box; min-width: 0; }
 [hidden] { display: none !important; }
@@ -40,6 +41,8 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .num { font-variant-numeric: tabular-nums; }
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 38px; border: 1px solid var(--line); background: var(--panel);
   padding: 0 13px; border-radius: var(--r); white-space: nowrap; font-weight: 500; }
+.btn, .icon, .chip, .legend button { transition: background .12s, color .12s, border-color .12s, scale .12s; }
+.btn:active:not(:disabled), .icon:active:not(:disabled), .chip:active { scale: .96; }
 .btn svg { width: 16px; height: 16px; }
 .btn:hover:not(:disabled) { background: var(--fill); }
 .btn:disabled { opacity: .5; cursor: default; }
@@ -58,6 +61,7 @@ header > div, main { max-width: 980px; margin: 0 auto; padding: 0 20px; }
 .top h1 { margin-right: auto; }
 .pick { display: flex; gap: 8px; align-items: center; padding-bottom: 14px; }
 .pick select { flex: 1 1 auto; max-width: 460px; font-weight: 600; }
+.pick .btn { flex: none; }
 .pick #push { margin-left: auto; }
 main { padding-bottom: calc(84px + var(--dock)); touch-action: pan-y pinch-zoom; }  /* swiping sideways opens the reserve */
 .note { background: var(--tint); border-radius: var(--r); padding: 9px 12px; font-size: 13px; margin-top: 14px; }
@@ -67,10 +71,13 @@ main { padding-bottom: calc(84px + var(--dock)); touch-action: pan-y pinch-zoom;
 #flow { position: relative; margin: 8px 0 4px; height: 118px; }
 #graph { height: 100%; }
 #flow svg { width: 100%; height: 100%; overflow: visible; stroke-width: 2; }
-#flow .line { stroke: var(--mid); }
+#flow .line { stroke: var(--mid); stroke-linejoin: round; }
+#flow .area { fill: url(#fade); stroke: none; }
+#fade stop { stop-color: var(--mid); }
 #flow .grid { stroke: var(--line); stroke-width: 1; }
 #flow text { fill: var(--muted); stroke: none; font-size: 11px; }
-#flow .dot { stroke: var(--bg); stroke-width: 2; }
+#flow .dot { stroke: var(--bg); stroke-width: 2; transition: opacity .15s; }
+#flow .dot.plain { stroke: none; }
 #flow .none { fill: var(--bg); stroke: var(--mid); stroke-width: 1.5; }
 #flow.lit .dot:not(.on) { opacity: .16; }
 #flow { cursor: pointer; }
@@ -83,14 +90,18 @@ main { padding-bottom: calc(84px + var(--dock)); touch-action: pan-y pinch-zoom;
 
 /* ---- the tracks */
 #rows, #spare { list-style: none; border-top: 1px solid var(--line); container-type: inline-size; }
-.row { position: relative; user-select: none; -webkit-user-select: none; display: grid; grid-template-columns: 26px 34px minmax(0, 1.25fr) minmax(0, 1fr) 62px 34px 36px; gap: 0 10px; align-items: center;
-  border-bottom: 1px solid var(--line); background: var(--bg); padding: 2px 0; }
+.row { position: relative; user-select: none; -webkit-user-select: none; display: grid; grid-template-columns: 26px 36px minmax(0, 1.25fr) minmax(0, 1fr) 46px 54px 34px 36px; gap: 0 10px; align-items: center;
+  border-bottom: 1px solid var(--line); background: var(--bg); padding: 3px 0; }
 .row :focus-visible { outline-offset: -2px; }
 .row.now { background: var(--tint); }
 .row.flash { animation: flash 1s; }
+.row.settling { z-index: 3; background: var(--panel) !important; box-shadow: var(--shadow); }
 @keyframes flash { from { background: var(--fill-2); } }
 .pos { text-align: right; color: var(--muted); font-size: 13px; }
-.art { position: relative; width: 34px; height: 34px; border: 0; padding: 0; border-radius: 5px; background: var(--fill); }
+.art { position: relative; width: 36px; height: 36px; border: 0; padding: 0; border-radius: 5px; background: var(--fill); }
+.row.now .art::after { content: ""; position: absolute; inset: 0; border-radius: 5px;  /* bars, like a level meter */
+  background: linear-gradient(#fff 0 0) calc(50% - 5px) 62% / 3px 8px, linear-gradient(#fff 0 0) 50% 50% / 3px 14px, linear-gradient(#fff 0 0) calc(50% + 5px) 58% / 3px 10px, rgba(0,0,0,.5); background-repeat: no-repeat; }
+.row.now .art svg { display: none; }
 .art img { width: 100%; height: 100%; object-fit: cover; display: block; border-radius: 5px; }
 .art svg { position: absolute; inset: 0; margin: auto; width: 18px; height: 18px; fill: #fff; stroke: rgba(0,0,0,.45); stroke-width: 1.5; paint-order: stroke; }
 .txt { cursor: pointer; line-height: 1.25; }
@@ -100,6 +111,12 @@ main { padding-bottom: calc(84px + var(--dock)); touch-action: pan-y pinch-zoom;
 .tag { display: inline-flex; align-items: center; gap: 6px; background: var(--fill); border-radius: 99px; padding: 1px 9px 1px 7px; font-size: 12.5px; white-space: nowrap; }
 .tags .add { color: var(--faint); font-size: 12.5px; padding: 1px 4px; }
 .tags:hover .add { color: var(--accent); }
+/* the key, in the colour of its place on the Camelot wheel; filled if it mixes with the track before */
+.key { --k: oklch(var(--key-l) .13 var(--h)); justify-self: center; border: 0; background: none; border-radius: 6px; padding: 2px 7px; color: var(--k); font-size: 13px; font-weight: 650; line-height: 1.35; white-space: nowrap; }
+.key.fits { background: color-mix(in oklab, var(--k) 20%, transparent); }
+.key:hover { background: var(--fill); }
+.key i { font-style: normal; font-weight: 500; opacity: .65; }
+.key:empty { visibility: hidden; }
 .bpm { border: 0; background: none; border-radius: var(--r); padding: 1px 6px; text-align: right; line-height: 1.1; }
 .bpm:hover { background: var(--fill); }
 .bpm b { font-size: 15.5px; font-weight: 650; letter-spacing: -.01em; }
@@ -113,6 +130,9 @@ main { padding-bottom: calc(84px + var(--dock)); touch-action: pan-y pinch-zoom;
 #hand { position: fixed; inset: 0; z-index: 20; cursor: grabbing; }  /* over the page while you drag: restyling every row for it is slow */
 .row.lift { box-shadow: var(--shadow); border-radius: var(--r); border-color: transparent; background: var(--panel); }
 .edit { grid-column: 1 / -1; display: grid; gap: 14px; padding: 12px 0 12px 36px; }
+@starting-style { .edit { opacity: 0; translate: 0 -6px; } }
+.edit { transition: opacity .18s, translate .18s var(--ease); }
+.edit select { width: auto; min-height: 34px; }
 .edit .line { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; }
 .edit input { user-select: text; -webkit-user-select: text; }  /* Safari would not let you type */
 .edit .chips { display: contents; }
@@ -125,35 +145,37 @@ main { padding-bottom: calc(84px + var(--dock)); touch-action: pan-y pinch-zoom;
 .edit .btn { min-height: 34px; }
 
 @container (max-width: 612px) {  /* a phone, or the reserve: two lines, the title, then artist and tags */
-  .row { grid-template-columns: 20px 36px minmax(0, 1fr) fit-content(136px) 38px 40px; gap: 1px 8px; padding: 0; }
+  .row { grid-template-columns: 20px 36px minmax(0, 1fr) auto fit-content(120px) 38px 40px; gap: 1px 8px; padding: 0; }
   /* rows out of view cost nothing, so dragging stays smooth in a long list. They have to be exactly this high: dragging measures them */
   .row:not(.lift, :has(.edit)) { content-visibility: auto; contain-intrinsic-height: 44px; }
   .row > .pos, .row > .art, .row > .bpm, .row > .grip { grid-row: 1 / 3; }
   .art { width: 36px; height: 36px; }
   .txt { display: contents; }
-  .txt b { grid-column: 3 / 5; grid-row: 1; align-self: end; line-height: 1.25; }
+  .txt b { grid-column: 3 / 6; grid-row: 1; align-self: end; line-height: 1.25; }
   .txt .sub { grid-column: 3; grid-row: 2; align-self: start; line-height: 1.25; }
-  .tags { grid-column: 4; grid-row: 2; flex-wrap: nowrap; overflow: hidden; padding: 0; gap: 8px; align-self: start; line-height: 1.25; }
+  .key { grid-column: 4; grid-row: 2; align-self: start; padding: 0 5px; font-size: 12px; line-height: 16px; border-radius: 4px; }
+  .tags { grid-column: 5; grid-row: 2; flex-wrap: nowrap; overflow: hidden; padding: 0; gap: 8px; align-self: start; line-height: 1.25; }
   .tag { background: none; padding: 0; gap: 4px; flex: none; }
   .tags .add { padding: 0; }
-  .bpm { grid-column: 5; padding-inline: 0; }
+  .bpm { grid-column: 6; padding-inline: 0; }
   .row > .icon { display: none; }  /* it's in the editor */
-  .grip { grid-column: 6; width: 40px; height: 44px; }
+  .grip { grid-column: 7; width: 40px; height: 44px; }
   .edit { padding-left: 4px; }
   .chip { padding: 8px 14px 8px 11px; }
-  .edit .btn, .edit input { min-height: 40px; }
+  .edit .btn, .edit .field { min-height: 40px; }
   .edit .line > span:first-child { flex-basis: 100%; margin-bottom: -4px; }
 }
 @container (max-width: 300px) {  /* both lists side by side on a phone: the title on two lines, then BPM and the tags' colours */
-  .row { grid-template-columns: 18px 30px auto minmax(0, 1fr); grid-template-rows: auto 17px; align-content: center; gap: 2px 7px; height: 64px; padding: 0; }
+  .row { grid-template-columns: 18px 30px auto auto minmax(0, 1fr); grid-template-rows: auto 17px; align-content: center; gap: 2px 7px; height: 64px; padding: 0; }
   .row:not(.lift, :has(.edit)) { contain-intrinsic-height: 63px; }
   .row:has(.edit) { height: auto; padding-top: 5px; }
   .art { width: 30px; height: 30px; }
   .pos { font-size: 12px; }
-  .txt b { grid-column: 3 / 5; font-size: 13px; line-height: 1.25; align-self: center; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+  .txt b { grid-column: 3 / 6; font-size: 13px; line-height: 1.25; align-self: center; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
   .txt .sub, .row > .grip, .tags .add { display: none; }
   .row > .bpm { grid-column: 3; grid-row: 2; display: flex; align-items: baseline; gap: 5px; padding: 0; }
   .bpm b { font-size: 13px; }
+  .key { padding: 0 4px; font-size: 11.5px; line-height: 17px; align-self: center; }
   .tags { align-self: center; }
   .tag { font-size: 0; gap: 0; }
   .edit { padding: 8px 0 12px; }
@@ -162,7 +184,7 @@ main { padding-bottom: calc(84px + var(--dock)); touch-action: pan-y pinch-zoom;
 
 /* ---- the reserve, next to the set: on a phone they share the screen and the rest of the page makes room */
 #side { --w: 380px; position: fixed; z-index: 6; top: 0; right: 0; bottom: var(--dock); width: var(--w); background: var(--side); border-left: 1px solid var(--line); padding: 10px 14px 30px;
-  overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; transform: translateX(102%); visibility: hidden; transition: transform .2s, visibility .2s; }
+  overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; transform: translateX(102%); visibility: hidden; transition: transform .28s var(--ease), visibility .28s; }
 .side #side { transform: none; visibility: visible; }
 .side { padding-right: 380px; }
 #side .top { height: 44px; }
@@ -175,8 +197,8 @@ main { padding-bottom: calc(84px + var(--dock)); touch-action: pan-y pinch-zoom;
 #side .row { background: none; }
 #side .row.now, .row.target { background: var(--tint) !important; }
 #spare { min-height: 40vh; }
-#spare .row { grid-template-columns: 0 36px minmax(0, 1fr) fit-content(136px) 38px 40px; margin-left: -8px; }
-@container (max-width: 300px) { #spare .row { grid-template-columns: 0 30px auto minmax(0, 1fr); margin-left: -7px; } }
+#spare .row { grid-template-columns: 0 36px minmax(0, 1fr) auto fit-content(120px) 38px 40px; margin-left: -8px; }
+@container (max-width: 300px) { #spare .row { grid-template-columns: 0 30px auto auto minmax(0, 1fr); margin-left: -7px; } }
 #spare .pos { visibility: hidden; }
 .row.away { visibility: hidden; }
 #spare .edit { padding-left: 8px; }
@@ -207,6 +229,9 @@ main { padding-bottom: calc(84px + var(--dock)); touch-action: pan-y pinch-zoom;
   color: var(--bg); padding: 12px 18px; border-radius: 10px; box-shadow: var(--shadow); font-weight: 500; }
 dialog { border: 0; border-radius: 14px; padding: 24px; width: min(480px, 94vw); background: var(--panel); color: var(--ink); box-shadow: var(--shadow); }
 dialog::backdrop { background: rgba(10,10,14,.5); }
+/* what appears slides in a little */
+#toast, #dock, dialog[open] { animation: appear .22s var(--ease); }
+@keyframes appear { from { opacity: 0; translate: 0 10px; } }
 dialog h2 { font-size: 18px; letter-spacing: -.01em; margin-bottom: 6px; }
 dialog p { color: var(--muted); }
 dialog ol { margin: 14px 0 0 20px; display: grid; gap: 8px; }
@@ -229,11 +254,21 @@ dialog .acts { display: flex; flex-direction: row-reverse; gap: 8px; margin-top:
 @media (hover: none) { #push { display: none; } }
 @media (hover: none) {
   @container (min-width: 612.1px) {  /* a tablet, or a phone on its side */
-    .row { grid-template-columns: 26px 34px minmax(0, 1.25fr) minmax(0, 1fr) 50px 44px 44px; }
+    .row { grid-template-columns: 26px 36px minmax(0, 1.25fr) minmax(0, 1fr) 46px 50px 44px 44px; }
     .grip, .row > .icon { width: 44px; height: 40px; }
   }
 }
-@media (hover: hover) { #later { display: none; } }
+@media (hover: none) { @container (max-width: 612px) { .tags .add { display: none; } } }  /* tap the title instead */
+@media (hover: hover) {
+  #later { display: none; }
+  /* a quiet list: what you can do with a track shows on the one you point at */
+  .row:hover:not(.now, .target, .lift) { background: var(--side); }
+  #side .row:hover:not(.now, .target) { background: var(--fill); }
+  .art svg, .tags .add, .row > .icon, .grip { opacity: 0; transition: opacity .12s; }
+  .art::before { content: ""; position: absolute; inset: 0; border-radius: 5px; background: rgba(0,0,0,.4); opacity: 0; transition: opacity .12s; }
+  .row:is(:hover, :focus-within, .lift) :is(.art svg, .add, .grip), .row:is(:hover, :focus-within, .lift) > .icon, .row:hover .art::before, .art:focus-visible::before { opacity: 1; }
+  .grip { opacity: .4; }
+}
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 </style>
 </head>
@@ -257,7 +292,7 @@ dialog .acts { display: flex; flex-direction: row-reverse; gap: 8px; margin-top:
     <button class="icon" id="undo" title="Undo the last move (Ctrl+Z)" aria-label="Undo the last move" disabled><svg><use href="#i-undo"/></svg></button>
     <button class="btn" id="add"><svg><use href="#i-plus"/></svg>Add playlist</button></div>
   <div class="pick" id="pick" hidden><select class="field" id="which" aria-label="Playlist"></select>
-    <button class="icon" id="update" title="Update: read this playlist from SoundCloud again. Your order, reserve, tags and BPMs stay" aria-label="Update from SoundCloud"><svg><use href="#i-sync"/></svg></button>
+    <button class="icon" id="update" title="Update: read this playlist from SoundCloud again. Your order, reserve, tags, BPMs and keys stay" aria-label="Update from SoundCloud"><svg><use href="#i-sync"/></svg></button>
     <button class="icon" id="remove" title="Remove from the planner (not from SoundCloud)" aria-label="Remove from the planner"><svg><use href="#i-bin"/></svg></button>
     <button class="btn primary" id="push"></button></div>
 </header>
@@ -317,6 +352,12 @@ const pl = () => V.playlists.find(p => p.id === shown);
 const T = id => V.tracks[id] || { id, title: "Unknown track" };
 const bpmOf = t => t.my_bpm ?? t.bpm ?? null;
 const tagsOf = t => t.tags || [];
+const keyOf = t => t.my_key ?? t.key ?? null;  // on the Camelot wheel, like "8A"
+const KEYS = { A: "A♭m E♭m B♭m Fm Cm Gm Dm Am Em Bm F♯m C♯m".split(" "), B: "B F♯ D♭ A♭ E♭ B♭ F C G D A E".split(" ") };
+const unsure = t => t.my_key == null && t.key != null && !(t.key_prob >= .5);  // below that, most were wrong in a test
+const keyName = k => KEYS[k.at(-1)][parseInt(k) - 1];
+// keys that mix: the same number (the same notes), or the next number with the same letter (one note apart)
+const mixes = (a, b) => { const d = Math.abs(parseInt(a) - parseInt(b)); return !d || ((d === 1 || d === 11) && a.at(-1) === b.at(-1)); };
 const round = b => Math.round(b * 10) / 10;
 
 // ---- your computer (`sctag serve`). Changes wait in the outbox until it has them: {key: {action, id, ..., n}}
@@ -424,25 +465,34 @@ function bpmHtml(t, prev) {
   const d = p == null ? 0 : Math.round(b) - Math.round(p);
   return `<b class="num">${Math.round(b)}</b><small class="num${p != null && apart(p, b) > 6 ? " jump" : ""}">${d ? `${d > 0 ? "+" : "−"}${Math.abs(d)}` : p == null ? "BPM" : "="}</small>`;
 }
+function keyHtml(t, prev) {
+  const k = keyOf(t), p = prev && keyOf(prev), fits = k && p && mixes(p, k), sure = t.my_key != null ? "" : t.key_prob ? `, ${Math.round(t.key_prob * 100)} % sure` : "";
+  if (!k) return `<button class="key" tabindex="-1"></button>`;
+  const text = `${k}, ${keyName(k)}${sure}${fits ? ": mixes with the track before" : ""}`;
+  return `<button class="key num${fits ? " fits" : ""}" data-act="edit" style="--h: ${parseInt(k) * 30}" title="Key ${text}" aria-label="Key ${text}">${k}${unsure(t) ? "<i>?</i>" : ""}</button>`;
+}
 function rowHtml(id, prev, i = null, n = 0) {  // place i of the n in the set, after the track prev; without i: in the reserve
   const t = T(id), cover = /^https:/.test(t.artwork_url || "") ? t.artwork_url.replace("-large.", "-t300x300.") : null;
   return `<span class="pos num"></span>
     <button class="art" data-act="play" aria-label="Play ${esc(t.title)}"${t.gone ? " disabled" : ""}>${cover ? `<img loading="lazy" draggable="false" src="${esc(cover)}" alt="" onerror="this.remove()">` : ""}${t.gone ? "" : use("play")}</button>
     <div class="txt" data-act="${i == null ? "pick" : "edit"}"><b title="${esc(t.title)}">${esc(t.title)}</b><span class="sub num">${esc([t.artist, length(t) && clock(length(t))].filter(Boolean).join(" · "))}</span></div>
     <button class="tags" data-act="edit" aria-expanded="${id === open}" aria-label="Tags of ${esc(t.title)}">${tagsOf(t).map(g => `<span class="tag"><i class="dotc" style="${colour(g)}"></i>${esc(g)}</span>`).join("") || `<span class="add">+ tag</span>`}</button>
+    ${keyHtml(t, prev && T(prev))}
     <button class="bpm" data-act="edit" title="BPM, and the step from the track before">${bpmHtml(t, prev && T(prev))}</button>
     ${i == null ? "" : `<button class="icon" data-act="reserve" title="Move to reserve" aria-label="Move ${esc(t.title)} to reserve">${use("down")}</button>`}
     <button class="grip" title="${i == null ? "Drag into the set" : "Drag to move (or arrow keys)"}" aria-label="Move ${esc(t.title)}">${use("grip")}</button>
     ${id === open ? editHtml(t, i, n) : ""}`;
 }
 function editHtml(t, i, n) {
-  const b = bpmOf(t);
+  const b = bpmOf(t), k = keyOf(t);
   return `<div class="edit">
     <div class="line"><span>Tags</span><span class="chips">${allTags().map(g => `<button class="chip${tagsOf(t).includes(g) ? " on" : ""}" data-tag="${esc(g)}" aria-pressed="${tagsOf(t).includes(g)}"><i class="dotc" style="${colour(g)}"></i>${esc(g)}</button>`).join("")}</span>
       <input class="field" name="tag" placeholder="New tag…" maxlength="40" aria-label="New tag" autocomplete="off" enterkeyhint="done"></div>
     <div class="line"><span>BPM</span><input class="field num" name="bpm" inputmode="decimal" value="${b == null ? "" : round(b)}" aria-label="BPM" autocomplete="off" enterkeyhint="done">
       <button class="btn" data-bpm="half"${b == null ? " disabled" : ""}>½ half</button><button class="btn" data-bpm="double"${b == null ? " disabled" : ""}>×2 double</button>
       ${t.my_bpm != null && t.bpm != null ? `<button class="btn link" data-bpm="reset">Back to measured (${Math.round(t.bpm)})</button>` : ""}</div>
+    <div class="line"><span>Key</span><select class="field" name="key" data-value="${k ?? ""}" aria-label="Key">${t.key ? "" : `<option value="">–</option>`}${["A", "B"].flatMap(m => KEYS[m].map((name, n) => `<option value="${n + 1}${m}"${k === `${n + 1}${m}` ? " selected" : ""}>${n + 1}${m} · ${name}</option>`)).join("")}</select>
+      ${unsure(t) ? `<button class="btn" data-key="keep">${t.key} is right</button><span class="sub">Not sure: check it by ear</span>` : t.my_key != null && t.key && t.my_key !== t.key ? `<button class="btn link" data-key="reset">Back to detected (${t.key})</button>` : ""}</div>
     <div class="line"><span>Move</span>${i == null ? `<button class="btn" data-act="pick">Swap into the set</button><button class="btn" data-to="${n}">To the end</button>`
       : `<button class="btn" data-act="reserve">To reserve</button><button class="btn" data-act="swap"${spare(pl()).length ? "" : " disabled"}>Swap…</button>
         <button class="btn" data-to="0"${i ? "" : " disabled"}>To the start</button><button class="btn" data-to="${n - 1}"${i < n - 1 ? "" : " disabled"}>To the end</button>`}
@@ -486,6 +536,7 @@ function drawRows(list, drawn, order, htmlOf) {
       const to = document.createElement("li");
       to.innerHTML = r.html = html;
       morph(r.li, to, true);
+      const key = $("select", r.li); if (key) key.value = key.dataset.value;  // its options don't show it once you picked one
     }
     if (r.i !== i) { r.i = i; r.pos ??= r.li.firstElementChild; r.pos.textContent = i + 1; }
     if (r.li === next) next = next.nextElementSibling;
@@ -521,7 +572,7 @@ function drawSide(p, set) {
   $("#spares span").textContent = `Reserve${ids.length ? ` · ${ids.length}` : ""}`;
   $("#side h2 span").textContent = ids.length || ""; $("#split h2 span").textContent = set.length;
   const chosen = target ?? pick;
-  setHtml($("#hint"), chosen != null ? `Tap the one to swap with <b>${esc(T(chosen).title)}</b><div><button class="btn" data-do="across">${target != null ? "To reserve" : "To the end of the set"}</button><button class="btn" data-do="edit">Tags, BPM</button></div>`
+  setHtml($("#hint"), chosen != null ? `Tap the one to swap with <b>${esc(T(chosen).title)}</b><div><button class="btn" data-do="across">${target != null ? "To reserve" : "To the end of the set"}</button><button class="btn" data-do="edit">Tags, BPM, key</button></div>`
     : !ids.length ? `For tracks you aren’t sure about: ${WIDE.matches ? "drag" : "slide"} them here from the set.`
     : WIDE.matches ? "Drag tracks between the lists. To swap two, click one here, then the one it replaces." : "Slide a track sideways to move it across. To swap two, tap one in each list.");
   drawRows($("#spare"), drawnSpare, ids, id => rowHtml(id, at > 0 ? set[at - 1] : null, null, set.length));
@@ -598,19 +649,29 @@ function showState() {
   $("#later").hidden = same;
   $("#push").disabled = off || same;
   $("#push").textContent = same ? "Same order as SoundCloud" : "Put order on SoundCloud";
-  const unknown = p.order.map(T).filter(t => !t.gone && bpmOf(t) == null && (t.pending === "queued" || t.pending === "failed")).length;
+  const unknown = p.order.map(T).filter(t => !t.gone && t.pending !== "drm" && (bpmOf(t) == null || (keyOf(t) == null && !["drm", "none"].includes(t.unkeyed)))).length;
   $("#find").hidden = busy || !unknown || off;
-  $("#find").textContent = `Measure the BPM of ${plural(unknown, "track")}`;
-  $("#job").textContent = !busy || off ? "" : job.step === "setplan" ? `Measuring BPMs${job.total ? ` ${job.done}/${job.total}` : "…"}` : "Your computer is analyzing new likes…";
+  $("#find").textContent = `Find the BPM and key of ${plural(unknown, "track")}`;
+  $("#job").textContent = !busy || off ? "" : job.step === "setplan" ? `Listening for BPMs and keys${job.total ? ` ${job.done}/${job.total}` : "…"}` : "Your computer is analyzing new likes…";
 }
 
 // ---- BPM over the set: a dot per track, in your order; without a BPM it's an empty dot at the bottom
 let flowFrame = 0;
 const flowSoon = () => flowFrame ||= requestAnimationFrame(() => setTimeout(() => { flowFrame = 0; if (pl() && !drag?.on) drawFlow(pl()); }));  // after the list is on screen
+function curve(points) {  // a smooth line through the points that never goes past them (monotone cubic)
+  const n = points.length, slope = [], tan = [];
+  for (let i = 0; i < n - 1; i++) slope.push((points[i + 1][1] - points[i][1]) / (points[i + 1][0] - points[i][0]));
+  for (let i = 0; i < n; i++) { const a = slope[i - 1], b = slope[i]; tan.push(!i || i === n - 1 || a * b <= 0 ? 0 : 2 * a * b / (a + b)); }
+  return points.map(([x, y], i) => {
+    if (!i) return `M${x.toFixed(1)} ${y.toFixed(1)}`;
+    const [u, v] = points[i - 1], h = (x - u) / 3;
+    return `C${(u + h).toFixed(1)} ${(v + tan[i - 1] * h).toFixed(1)} ${(x - h).toFixed(1)} ${(y - tan[i] * h).toFixed(1)} ${x.toFixed(1)} ${y.toFixed(1)}`;
+  }).join("");
+}
 let flow = null;  // {ts, x, y}: what's drawn
 function drawFlow(p) {
-  const box = $("#flow"), W = Math.max(280, box.clientWidth), H = 118, L = 30, R = 8, top = 12, bottom = 96;
-  const ts = inSet(p).map(T), known = ts.map(bpmOf).filter(b => b != null);
+  const box = $("#flow"), W = Math.max(280, box.clientWidth), H = 118, L = 30, R = 8, top = 12;
+  const ts = inSet(p).map(T), known = ts.map(bpmOf).filter(b => b != null), bottom = known.length < ts.length ? 96 : 110;
   box.hidden = $("#legend").hidden = !ts.length;
   const used = allTags().filter(g => ts.some(t => tagsOf(t).includes(g)));
   if (lit && !used.includes(lit)) lit = null;
@@ -618,13 +679,15 @@ function drawFlow(p) {
   if (!known.length) [lo, hi] = [100, 140];
   const step = (W - L - R) / Math.max(1, ts.length), x = i => L + step * (i + .5), r = Math.max(2.2, Math.min(6, step * .42));
   const y = b => b == null ? H - 7 : bottom - (b - lo) / (hi - lo) * (bottom - top);
-  let d = "", gap = true;
-  ts.forEach((t, i) => { const b = bpmOf(t); if (b == null) { gap = true; return; } d += `${gap ? "M" : "L"}${x(i).toFixed(1)} ${y(b).toFixed(1)}`; gap = false; });
+  const runs = [[]];  // without a BPM the line stops
+  ts.forEach((t, i) => { const b = bpmOf(t); if (b == null) runs.push([]); else runs.at(-1).push([x(i), y(b)]); });
+  const lines = runs.filter(run => run.length).map(run => ({ d: curve(run), from: run[0][0], to: run.at(-1)[0] }));
   flow = { ts, x, y, step, L, W };
   setHtml($("#graph"), `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="BPM of each track in the set, coloured by tag. The list below has the same numbers.">
     ${[lo, (lo + hi) / 2, hi].map(b => `<path class="grid" d="M${L} ${y(b)}H${W - R}"/><text x="${L - 7}" y="${y(b) + 4}" text-anchor="end">${Math.round(b)}</text>`).join("")}
-    <path class="line" d="${d}"/>
-    ${ts.map((t, i) => { const b = bpmOf(t), g = mainTag(t); return `<circle class="dot${b == null ? " none" : ""}${lit && tagsOf(t).includes(lit) ? " on" : ""}" cx="${x(i).toFixed(1)}" cy="${y(b).toFixed(1)}" r="${r.toFixed(1)}"${b == null ? "" : ` style="${g ? colour(g) : "--c: var(--mid)"}; fill: var(--c)"`}/>`; }).join("")}</svg>`);
+    <defs><linearGradient id="fade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-opacity=".38"/><stop offset="1" stop-opacity="0"/></linearGradient></defs>
+    <path class="area" d="${lines.map(l => `${l.d}L${l.to.toFixed(1)} ${bottom}H${l.from.toFixed(1)}Z`).join("")}"/><path class="line" d="${lines.map(l => l.d).join("")}"/>
+    ${ts.map((t, i) => { const b = bpmOf(t), g = mainTag(t); return `<circle class="dot${b == null ? " none" : g ? "" : " plain"}${lit && tagsOf(t).includes(lit) ? " on" : ""}" cx="${x(i).toFixed(1)}" cy="${y(b).toFixed(1)}" r="${(g || b == null ? Math.max(r, 3) : r * .55).toFixed(1)}"${b == null ? "" : ` style="${g ? colour(g) : "--c: var(--mid)"}; fill: var(--c)"`}/>`; }).join("")}</svg>`);
   box.classList.toggle("lit", !!lit);
   $("#tip").hidden = true;
   setHtml($("#legend"), used.map(g => `<button data-lit="${esc(g)}" class="${g === lit ? "on" : ""}" aria-pressed="${g === lit}" title="Show where they are"><i class="dotc" style="${colour(g)}"></i>${esc(g)} <span class="num">${ts.filter(t => tagsOf(t).includes(g)).length}</span></button>`).join(""));
@@ -637,7 +700,7 @@ $("#flow").onpointermove = e => {
   const i = trackAt(e), tip = $("#tip");
   if (i == null) return tip.hidden = true;
   const t = flow.ts[i], b = bpmOf(t), W = $("#flow").clientWidth;
-  tip.textContent = `${i + 1}. ${t.title} · ${b == null ? "no BPM" : `${Math.round(b)} BPM`}${tagsOf(t).length ? ` · ${tagsOf(t).join(", ")}` : ""}`;
+  tip.textContent = `${i + 1}. ${t.title} · ${b == null ? "no BPM" : `${Math.round(b)} BPM`}${keyOf(t) ? ` · ${keyOf(t)}` : ""}${tagsOf(t).length ? ` · ${tagsOf(t).join(", ")}` : ""}`;
   tip.hidden = false;
   const half = tip.offsetWidth / 2;
   tip.style.left = `${Math.max(half, Math.min(W - half, flow.x(i) * W / flow.W))}px`; tip.style.top = `${flow.y(b) - 12}px`;
@@ -648,23 +711,48 @@ $("#legend").onclick = e => { const g = e.target.closest("[data-lit]")?.dataset.
 let sized = innerWidth;
 addEventListener("resize", () => { if (innerWidth !== sized && pl()) { sized = innerWidth; flowSoon(); } });
 const rowOf = id => (drawn.get(id) || drawnSpare.get(id))?.li;
+function scrollToRow(row, options) {  // to its new place, also while it still slides there
+  const own = gliding.filter(a => a.effect.target === row);
+  for (const a of own) a.effect.target = null;
+  row?.scrollIntoView(options);
+  for (const a of own) a.effect.target = row;
+}
 function reveal(id, block = "nearest") {
   const row = rowOf(id); if (!row || (!sideOpen && drawnSpare.has(id))) return;
-  row.scrollIntoView({ block, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  scrollToRow(row, { block, behavior: STILL.matches ? "auto" : "smooth" });
   flash(row);
 }
 function flash(row) { row?.classList.remove("flash"); void row?.offsetWidth; row?.classList.add("flash"); }
 
 // ---- moving tracks
+const STILL = matchMedia("(prefers-reduced-motion: reduce)");
+let gliding = [];
+function glideFrom(row, box, ms = 220) {  // from where it was on the screen to where it is now
+  const b = row.getBoundingClientRect(), dx = box.left - b.left, dy = box.top - b.top;
+  if (STILL.matches || (!dx && !dy)) return null;
+  const a = row.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }], { duration: ms, easing: "cubic-bezier(.2,.8,.2,1)" });
+  gliding.push(a);
+  a.finished.catch(() => {}).finally(() => gliding = gliding.filter(g => g !== a));
+  return a;
+}
+function stopGliding() { for (const a of gliding) a.cancel(); gliding = []; }
+function glide(change) {  // the rows on screen slide to their new places
+  if (STILL.matches) return change();
+  stopGliding();
+  const was = [drawn, drawnSpare].flatMap(d => [...d].map(([id, { li }]) => [id, li, li.getBoundingClientRect()])).filter(([, , b]) => b.bottom > 0 && b.top < innerHeight);
+  change();
+  const now = was.filter(([id, li]) => rowOf(id) === li);  // not the one that went to the other list
+  for (const [, li, box] of now) glideFrom(li, box);
+}
 function arrangeAs(p, set, reserve) {
   Object.assign(p, arrange([...set, ...reserve], reserve, p.order));
   change("order", p.id, { order: p.order, reserve: p.reserve });
 }
-function move(set, reserve) {
+function move(set, reserve, dropped = false) {
   const p = pl(), before = [inSet(p), spare(p)];
   if (JSON.stringify(before) === JSON.stringify([set, reserve])) return render();
   undo.push([shown, ...before]);
-  arrangeAs(p, set, reserve);
+  if (dropped) arrangeAs(p, set, reserve); else glide(() => arrangeAs(p, set, reserve));  // after a drag they're there already
 }
 const without = (ids, id) => ids.filter(i => i !== id);
 function moveTo(id, to) {  // a place in the set, also for a track in reserve
@@ -686,7 +774,7 @@ function undoMove() {
   const [id, set, reserve] = undo.pop() || []; if (!id) return;
   const p = V.playlists.find(p => p.id === id); if (!p) return showState();
   shown = id; keep(SHOWN, shown);
-  arrangeAs(p, set, reserve);
+  glide(() => arrangeAs(p, set, reserve));
 }
 $("#undo").onclick = $("#undo2").onclick = undoMove;
 
@@ -703,6 +791,7 @@ for (const list of lists) list.addEventListener("pointerdown", e => {
   if (grip && !mouse) lift();
 });
 function lift(slid = false) {
+  stopGliding();  // their places are measured
   const { row, x, y, id, time } = press, rect = row.getBoundingClientRect(), track = +row.dataset.id, ghost = $("#ghost");
   target = pick = open = null;
   ghost.replaceChildren(row.cloneNode(true)); ghost.firstChild.className = "row lift"; $(".edit", ghost)?.remove();
@@ -762,7 +851,11 @@ addEventListener("pointermove", e => {
   drag.y = e.clientY; drag.x = e.clientX;
 });
 function drop(keepIt) {
-  const d = drag;
+  const d = drag, settle = () => {  // from your hand to its place
+    const row = rowOf(d.track), a = row && glideFrom(row, held, 200); if (!a) return;
+    row.classList.add("settling");
+    a.finished.catch(() => {}).finally(() => row.classList.remove("settling"));
+  };
   cancelAnimationFrame(d.frame);
   if (keepIt) {  // where it is now, not a frame ago
     follow(performance.now());
@@ -771,24 +864,26 @@ function drop(keepIt) {
   }
   cancelAnimationFrame(d.frame);
   drag = press = null;
+  const held = d.ghost.firstChild.getBoundingClientRect();
   d.ghost.hidden = $("#hand").hidden = true; d.ghost.replaceChildren(); d.row.classList.remove("away");
   for (const { rows, shifts } of [d.set, d.reserve]) rows.forEach((r, i) => {
     if (r.style.transition || r.style.transform) r.style.transition = r.style.transform = "";
     if (shifts[i] && rows === d.set.rows) r.firstElementChild.textContent = i + 1;
   });
   swallow = true; setTimeout(() => swallow = false, 50);  // the click that follows a mouse drag
-  if (!keepIt || !pl() || (d.zone === d.home && d.to === d.home.at)) return render();
+  if (!keepIt || !pl() || (d.zone === d.home && d.to === d.home.at)) { render(); return settle(); }
   const set = without(inSet(pl()), d.track), reserve = without(spare(pl()), d.track);
   (d.zone === d.set ? set : reserve).splice(d.to, 0, d.track);
-  move(set, reserve); flash(rowOf(d.track));
+  move(set, reserve, true); settle(); flash(rowOf(d.track));
 }
 addEventListener("pointerup", e => drag && e.pointerId === drag.id && drop(true));
 addEventListener("pointercancel", e => drag && e.pointerId === drag.id && drop(false));
 for (const list of lists) list.addEventListener("dragstart", e => e.preventDefault());
 for (const list of lists) list.addEventListener("contextmenu", e => e.target.closest(".grip") && e.preventDefault());
 
-// ---- tags and BPM
+// ---- tags, BPM and key
 function setTags(t, tags) { t.tags = tags; change("track", t.id, { tags }); }
+function setKey(t, my_key) { t.my_key = my_key; change("track", t.id, { my_key }); }
 function setBpm(t, my_bpm) { t.my_bpm = my_bpm; change("track", t.id, { my_bpm }); }
 for (const list of lists) list.addEventListener("click", e => {
   if (swallow) return swallow = false;
@@ -796,7 +891,7 @@ for (const list of lists) list.addEventListener("click", e => {
   const id = +row.dataset.id, t = T(id), b = e.target.closest("button, [data-act]"), was = tagsOf(t);
   if (!e.target.closest(".edit") && b?.dataset.act !== "play" && sideOpen && (!WIDE.matches || (pick != null && drawn.has(id)))) return choose(id);
   if (!b) return;
-  const { act, tag, bpm, to } = b.dataset;
+  const { act, tag, bpm, key, to } = b.dataset;
   if (act === "play") return play(id);
   if (act === "edit") { open = open === id ? null : id; render(); return open && rowOf(id).scrollIntoView({ block: "nearest" }); }
   if (act === "reserve") { if (open === id) open = null; return toReserve(id); }  // the list stays where it is, so you can go on with the next one
@@ -804,6 +899,7 @@ for (const list of lists) list.addEventListener("click", e => {
   if (act === "pick") return choose(id);
   if (tag != null) return setTags(t, was.includes(tag) ? was.filter(g => g !== tag) : [...was, tag]);
   if (bpm) return setBpm(t, bpm === "reset" ? null : round(bpmOf(t) * (bpm === "half" ? .5 : 2)));
+  if (key) return setKey(t, key === "keep" ? t.key : null);
   if (to != null) { moveTo(id, +to); reveal(id, "center"); }
 });
 for (const list of lists) list.addEventListener("change", e => {
@@ -816,6 +912,7 @@ for (const list of lists) list.addEventListener("change", e => {
     else if (n !== (t.my_bpm ?? null) && !(n !== null && t.my_bpm == null && n === round(t.bpm ?? -1))) setBpm(t, n && round(n));
     f.value = bpmOf(t) == null ? "" : round(bpmOf(t));
   }
+  if (f.name === "key") { setKey(t, v || null); f.value = keyOf(t) ?? ""; }
   if (f.name === "pos") { f.value = ""; if (+v >= 1) { moveTo(id, Math.round(+v) - 1); reveal(id, "center"); } }
 });
 for (const list of lists) list.addEventListener("keydown", e => {
@@ -825,7 +922,7 @@ for (const list of lists) list.addEventListener("keydown", e => {
   const id = +e.target.closest(".row").dataset.id;
   const ids = list.id === "rows" ? inSet(pl()) : spare(pl()), to = ids.indexOf(id) + (e.key === "ArrowUp" ? -1 : 1);
   if (list.id === "rows") moveTo(id, to); else { const reserve = without(ids, id); reserve.splice(Math.max(0, to), 0, id); move(inSet(pl()), reserve); }
-  rowOf(id)?.scrollIntoView({ block: "nearest" });
+  scrollToRow(rowOf(id), { block: "nearest" });
 });
 addEventListener("keydown", e => {
   if (e.key === "Escape" && drag) return drop(false);
@@ -901,8 +998,8 @@ async function watchJob(started = false) {
       try { learn(await getPlan()); watchJob(true); } catch {}
     }, 2000);
   } else if (started && job.step === "setplan") {
-    if (job.state === "failed") toast(`Measuring the BPMs failed: ${job.error}. The terminal has the details.`);
-    else if (job.failed) toast(`${plural(job.failed, "track")} couldn’t be measured: tap the BPM to type it yourself.`);
+    if (job.state === "failed") toast(`Finding the BPMs and keys failed: ${job.error}. The terminal has the details.`);
+    else if (job.failed) toast(`${plural(job.failed, "track")} couldn’t be measured: tap it to fill in the BPM and key yourself.`);
   }
 }
 

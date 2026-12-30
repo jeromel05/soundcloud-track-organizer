@@ -38,6 +38,8 @@ from .config import (
 from .models import BINARY_HEADS, HEADS, REGRESSION_HEADS
 
 log = logging.getLogger(__name__)
+KEY_WINDOWS = 4  # at most this many windows of a track are used to find its key
+SILENCE = 1e-3  # -60 dB: nothing to hear below it
 MAX_WINDOWS_AHEAD = 100  # decoded windows kept in memory while they wait for the models: ~5 MB each
 
 
@@ -185,17 +187,51 @@ def _rhythm():
     return es.RhythmExtractor2013(method="multifeature")  # the one of AudioModels
 
 
-def measure_bpm(track, kind):
-    """(BPM, None) of a track, or (None, error message). Much faster than a whole analysis: needs no models. The set
-    planner runs it in other processes, because Essentia holds up every thread of its own."""
-    rhythm = _rhythm()  # not a problem of this track if it fails
+@functools.cache
+def _key_model():
+    """(the network, the names of its answers on the Camelot wheel, as DJs write them: "8A" is A minor)"""
+    import keysh
+
+    return keysh.Keysh(), keysh.CAMELOT
+
+
+def find_key(windows):
+    """(key, how probable it is), or (None, None) if there's nothing to hear."""
+    loud = [w for w in windows if np.abs(w).max() > SILENCE]
+    if not loud:
+        return None, None
+    model, names = _key_model()
+    probs = model.from_excerpts(loud, SR, tuning=False)["song"]
+    best = int(np.argmax(probs))
+    return names[best], round(float(probs[best]), 2)
+
+
+def measure(track, kind, with_bpm=True):
+    """({"bpm", "key", "key_prob"}, error message or None) of a track; what couldn't be found is left out. Much faster
+    than a whole analysis: needs no big models. The set planner runs it in other processes, because Essentia holds up
+    every thread of its own."""
+    rhythm = _rhythm() if with_bpm else None  # not a problem of this track if it fails
+    found, bpms, windows = {}, [], []
     try:
         url, duration = stream_url(track["url"])
         starts = window_starts(duration or track["duration_s"], kind)
-        bpms = [float(rhythm(a)[0]) for s in starts if len(a := decode(url, s)) > SR * 5]
-        return (round(float(np.median(bpms)), 1), None) if bpms else (None, "no audio")
+        # a set has many windows: a few are enough for the key, and all of them would take a lot of memory
+        for_key = {starts[int(i)] for i in np.linspace(0, len(starts) - 1, min(len(starts), KEY_WINDOWS))}
+        for s in starts if rhythm else sorted(for_key):
+            if len(audio := decode(url, s)) <= SR * 5:
+                continue
+            if rhythm:
+                bpms.append(float(rhythm(audio)[0]))
+            if s in for_key:
+                windows.append(audio)
+        if bpms:
+            found["bpm"] = round(float(np.median(bpms)), 1)
+        if not windows:
+            return found, "no audio"
+        found["key"], found["key_prob"] = find_key(windows)
+        return found, None
     except Exception as e:
-        return None, repr(e)
+        return found, repr(e)
 
 
 @functools.cache

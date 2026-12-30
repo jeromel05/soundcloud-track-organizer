@@ -12,7 +12,7 @@ that run on your own computer. Made for curating DJ sets out of a big pile of li
 - **Your posts and reposts** are fetched too; the Source filter picks likes, posts and/or reposts.
 - **Refresh likes** in the served page fetches new likes, analyzes them and rebuilds, without the terminal.
 - **Plan a DJ set**: drag the tracks of a SoundCloud playlist into order, with your own tags (calm, crescendo,
-  energetic, ...) and each track's BPM (see [Set planner](#set-planner)).
+  energetic, ...) and each track's BPM and key (see [Set planner](#set-planner)).
 - **On your phone**: install the page as an app to browse and label anywhere, also while your computer is off (see
   [Phone app](#phone-app)). Or turn the genres you pick into private SoundCloud playlists, to listen in the SoundCloud app.
 
@@ -103,7 +103,7 @@ likes); the phone reaches it over [Tailscale](https://tailscale.com), a private 
 
 | | computer on | computer off |
 |---|---|---|
-| set planner: order, reserve, tags, BPMs | yes | yes: changes wait too (adding a playlist and measuring BPMs need the computer) |
+| set planner: order, reserve, tags, BPMs, keys | yes | yes: changes wait too (adding a playlist and measuring BPMs and keys need the computer) |
 | browse, filter, search titles, play | yes | yes (playing needs internet) |
 | label | yes | yes: labels wait on the phone and are sent when the computer is back |
 | vibe / cover search, genres, refresh, retrain | yes | no |
@@ -170,16 +170,21 @@ Put a SoundCloud playlist in order for a DJ set, on your computer or your phone.
    Close it with the cross, the phone's back button, or by swiping its top to the right.
 4. **Tag them**: tap a track and pick opener, calm, groovy, crescendo, energetic, peak or closer, or type your own. The
    graph on top shows the BPM over the set, coloured by tag.
-5. **BPM**: tracks you liked have theirs already; *Measure the BPM* does the others. Detection is often off by half
+5. **BPM**: tracks you liked have theirs already; *Find the BPM and key* does the others. Detection is often off by half
    or double: fix it with one tap, or type it. Below each BPM is the step from the track before, in orange when it's
    more than 6 % (half and double time count as the same tempo).
-6. **Put order on SoundCloud**, on a computer: it copies a script to paste into the console of soundcloud.com, logged
+6. **Key**: *Find the BPM and key* also detects each track's key, written as on the Camelot wheel: 8A is A minor, 8B is
+   C major. It's filled in when it mixes with the track before: the same number, or the next one with the same letter.
+   Detection ([keysh](https://github.com/dmckean44/keysh), a small neural network) isn't always right: on 150 labelled
+   electronic tracks, 73 % were exactly right. A `?` means it's less than 50 % sure. Tap the track to say that it's
+   right, or to pick another key.
+7. **Put order on SoundCloud**, on a computer: it copies a script to paste into the console of soundcloud.com, logged
    in, for the reason [below](#playlists). It asks first, and can only change the order of that one playlist: it
    refuses if the tracks aren't exactly the ones the playlist has now. Tracks in reserve stay in the playlist, at its
-   end. *Update* reads the playlist again; your order, reserve, tags and BPMs stay, and new tracks go to the end of
-   the set.
+   end. *Update* reads the playlist again; your order, reserve, tags, BPMs and keys stay, and new tracks go to
+   the end of the set.
 
-Your order, reserve, tags and BPMs are saved in `data/setplan.json`.
+Your order, reserve, tags, BPMs and keys are saved in `data/setplan.json`.
 
 ## Playlists
 
@@ -303,8 +308,8 @@ ruff check . && ruff format .
 - DRM-protected major-label tracks can't be streamed and are skipped (about 3 % of likes). They aren't tried again:
   to retry one, delete its `data/analysis/<kind>/<track id>.error`.
 - BPM is often off by half or double; treat it as approximate.
-- For personal use. The Essentia models are under a non-commercial Creative Commons license
-  ([details](https://essentia.upf.edu/models.html)).
+- For personal use. The Essentia models ([details](https://essentia.upf.edu/models.html)) and the key model of keysh are
+  under non-commercial Creative Commons licenses.
 
 ## License
 

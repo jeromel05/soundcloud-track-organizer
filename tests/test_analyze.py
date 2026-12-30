@@ -1,6 +1,7 @@
 import json
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 
 from sctag import analyze
@@ -95,3 +96,17 @@ def test_prefetch_limits_what_is_in_memory():
         assert len(in_memory) <= 3 and (sum(in_memory) <= 70 or len(in_memory) <= 2)  # one too big goes alone
         done.append(item)
     assert done == list(range(7))
+
+
+def test_the_most_probable_key_wins_and_silence_has_none(monkeypatch):
+    heard = []
+
+    class Model:
+        def from_excerpts(self, windows, sr, tuning):
+            heard.append(len(windows))
+            return {"song": np.array([0.1, 0.734, 0.166])}
+
+    monkeypatch.setattr(analyze, "_key_model", lambda: (Model(), ["8B", "8A", "9A"]))
+    loud, silent = np.full(10, 0.5), np.zeros(10)
+    assert analyze.find_key([loud, silent, loud]) == ("8A", 0.73) and heard == [2]
+    assert analyze.find_key([silent]) == (None, None)
