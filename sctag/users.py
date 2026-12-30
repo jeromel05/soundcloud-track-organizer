@@ -5,6 +5,7 @@ yours starts, on the next free port. So the pages are separate apps on a phone, 
 theirs only. The analysis models are shared. Settings has who there is: {"users": {"<name>": port}}.
 """
 
+import functools
 import json
 import logging
 import os
@@ -22,6 +23,7 @@ from .soundcloud import API, Client
 
 log = logging.getLogger(__name__)
 READY_S = 30  # how long someone's server can take to start
+_editing = threading.Lock()  # one change to who is here at a time
 
 
 def known():
@@ -65,6 +67,16 @@ def free_port(taken):
     return next(p for p in range(PORT + 1, 65536) if p not in taken and not answers(p))
 
 
+def one_at_a_time(change):
+    @functools.wraps(change)
+    def wrapped(text):
+        with _editing:
+            return change(text)
+
+    return wrapped
+
+
+@one_at_a_time
 def add(text):
     """Someone new, by their SoundCloud username. ValueError: a message for the page."""
     name = clean(text)
@@ -85,6 +97,7 @@ def add(text):
     return name
 
 
+@one_at_a_time
 def remove(text):
     """They're no longer served. Their folder stays, for when you add them again."""
     name = clean(text)
@@ -141,8 +154,8 @@ class Servers:
         passed_on, host = phone.passed_on(), phone_host()
         users = []
         for name, port in known().items():
-            running = name in self.running and self.running[name][1].poll() is None
-            users.append({"name": name, "port": port, "running": running})
+            _, process = self.running.get(name, (port, None))
+            users.append({"name": name, "port": port, "running": bool(process) and process.poll() is None})
             if host:  # what's left to do before their phone can open it
                 users[-1]["command"] = None if passed_on.get(port) == port else " ".join(phone.command(port))
         return {"me": settings().get("username"), "users": users, "host": host}

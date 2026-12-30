@@ -5,6 +5,7 @@ import os
 import signal
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -85,6 +86,16 @@ def test_adding_and_removing_someone(home):
         users.remove("anna")
     users.add("anna")
     assert json.loads(theirs.read_text())["liked_since"] == "2020-01-01"  # what was theirs is there again
+
+
+def test_two_added_at_once_are_both_kept(home, monkeypatch):
+    monkeypatch.setattr(users, "check_profile", lambda name: time.sleep(0.05))
+    threads = [threading.Thread(target=users.add, args=[name]) for name in ("anna", "ben", "cleo")]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert len(set(users.known().values())) == len(users.known()) == 3
 
 
 def test_phones_get_in_on_a_port_of_their_own(home):
